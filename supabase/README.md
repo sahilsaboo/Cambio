@@ -19,7 +19,9 @@ The realtime server must reject two connected players with the same normalized n
 
 ## Apply migrations
 
-Link a Supabase project and apply the migrations in order:
+Migration `005_global_leaderboard.sql` is new: production already has 001–004, so run 005 once in the Supabase dashboard's SQL Editor (paste the file and run it) before deploying a client that shows the global leaderboard. Until it is applied, the Top players panel shows "Couldn’t load stats" while head-to-head keeps working.
+
+To set up a fresh project, link it and apply the migrations in order:
 
 ```bash
 supabase link --project-ref YOUR_PROJECT_REF
@@ -37,13 +39,21 @@ supabase db reset
 
 Row-level security is enabled on every tracking table. `anon` and `authenticated` receive no direct table access and cannot execute mutation functions. Only `service_role` can create names, matches, results, format changes, extension offers/votes, or match completions.
 
-The one public operation is:
+The public operations are:
 
 ```sql
 select * from public.get_rivalry_summary('Sahil');
+select * from public.get_leaderboard(10);
 ```
 
-It returns aggregate records and opponent display names, not game rows, UUIDs, scores, rooms, or card data. Because names are not private credentials, anyone who knows a name can read that name's aggregate record.
+`get_rivalry_summary` returns aggregate records and opponent display names, not game rows, UUIDs, scores, rooms, or card data. Because names are not private credentials, anyone who knows a name can read that name's aggregate record.
+
+`get_leaderboard(p_limit integer default 10)` (migration 005) returns the top players as `display_name, games_played, game_wins, matches_played, match_wins`. The same privacy stance applies, with one difference: it lists names without the caller knowing them first, so the top players' display names are publicly enumerable. To bound that, the limit is clamped server-side to 1–50 (null means 10).
+
+- `games_played`: the player's rows in `game_players`. `game_wins`: those with `is_winner` (a shared win counts for each winner).
+- `matches_played`: the player's `match_players` rows in completed matches, including players who left mid-series (the same rule as `rivalry_totals`). `match_wins`: completed matches whose `winner_player_id` is the player.
+- Players appear once they have a recorded game or a completed match.
+- Ranking: game wins, then game win rate (wins ÷ games played), then case-insensitive name.
 
 Never put `SUPABASE_SERVICE_ROLE_KEY` in Vite variables or browser code. Configure it only as a secret on the Cloudflare Worker and call the mutation RPCs from the authoritative room.
 
@@ -99,10 +109,10 @@ The JSON field names in `p_players` are part of the server contract. Scores may 
 
 ## Browser read helper
 
-[`src/data/rivalry.ts`](../src/data/rivalry.ts) provides a dependency-free, typed `fetchRivalrySummary` helper for the future stats screen. It needs only the project URL and public anon key.
+[`src/data/rivalry.ts`](../src/data/rivalry.ts) and [`src/data/leaderboard.ts`](../src/data/leaderboard.ts) provide dependency-free, typed `fetchRivalrySummary` and `fetchLeaderboard` helpers for the stats screen. They need only the project URL and public anon (or `sb_publishable_`) key.
 
 ## Privacy and limitations
 
 - Names are identifiers, not authenticated identities. A player can impersonate another name unless the group coordinates names socially.
-- Aggregate rivalry records are public by name. Raw scores and room participation remain server-only.
+- Aggregate rivalry records are public by name, and the top 50 players' names and totals are publicly listable through `get_leaderboard`. Raw scores and room participation remain server-only.
 - If stronger privacy or identity becomes necessary, add authentication and map auth users to `players` without rewriting the game ledger.

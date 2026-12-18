@@ -17,7 +17,7 @@ The app talks to the realtime server at `VITE_REALTIME_URL` (default `http://loc
 
 The production bundle is created with `npm run build`.
 
-To show live rivalry records instead of preview data, copy `.env.example` to `.env.local` and add the public Supabase project URL and anon key after applying the migrations. The service-role key belongs only on the realtime server.
+To show live rivalry records and the global leaderboard instead of preview data, copy `.env.example` to `.env.local` and add the public Supabase project URL and anon key after applying the migrations. The service-role key belongs only on the realtime server.
 
 ## Included in the prototype
 
@@ -26,6 +26,8 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 - Host options when a player drops mid-game: skip this turn, skip until back, settle their cards, or remove them
 - Best-of-X series with tiebreaks, host-proposed extensions, and unanimous extension votes
 - Results saved to Supabase from the realtime server through a retrying outbox; the stats screen reads the player's live head-to-head record
+- Global top-10 leaderboard on the stats screen, ranked by game wins (then game win rate, then name) with series wins alongside; the viewer's row is highlighted
+- Leaderboard and How to play links under the home page actions on phones, where the nav links are hidden
 - Offline practice table (the original local prototype) linked from the home page
 - Configurable even starting hand size (2–12, with 4/6/8/10 shortcuts)
 - Pre-game peek disabled as a room rule
@@ -40,7 +42,7 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 - Supabase game, match, and rivalry tracking under `supabase/`
 - Personal and head-to-head win history interface
 
-Lobby, gameplay, and series all run on the authoritative server; each browser renders only its own view of the table. Results are saved only when the realtime server has Supabase credentials, and the stats screen shows sample data until the browser has the public Supabase URL and anon key.
+Lobby, gameplay, and series all run on the authoritative server; each browser renders only its own view of the table. Results are saved only when the realtime server has Supabase credentials, and the stats screen shows sample data, labeled as preview, until the browser has the public Supabase URL and anon key. With Supabase configured it shows loading placeholders until real data arrives and never falls back to sample data.
 
 ## Interface requirements
 
