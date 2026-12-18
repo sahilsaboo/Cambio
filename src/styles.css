@@ -482,3 +482,13 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
   .round-result { padding: 26px 22px; }
 }
 .deal-banner { background: #e2efe8; color: var(--green); font-weight: 700; }
+/* Global leaderboard, stats loading/empty/error lines (reuse the head-to-head panel), and phone-only home links */
+.leaderboard-panel .rival-row > div:first-child { min-width: 0; }
+.leader-rank { width: 16px; flex: 0 0 auto; color: #8c9793; font-size: 11px; font-weight: 800; text-align: right; }
+.leader-row--you { background: #eef5f1; box-shadow: inset 3px 0 0 #538d78; }
+.leader-you { padding: 2px 7px; border-radius: 10px; background: #538d78; color: #fff; font-size: 9px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.rivalry-panel .panel-message { margin: 0; padding: 26px 22px; border-top: 1px solid #e2e0d9; color: #87918d; font-size: 12px; }
+.home-phone-links { display: none; }
+@media (max-width: 650px) {
+  .home-phone-links { display: flex; gap: 20px; }
+}

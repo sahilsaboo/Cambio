@@ -16,6 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { fetchLeaderboard, fetchPlayerTotals } from './data/leaderboard'
 import { fetchRivalrySummary } from './data/rivalry'
 import { roomCodeFromPath } from './net/config'
 import { savedName, savedSession } from './net/session'
@@ -129,6 +130,11 @@ function Home({
             <button className="text-button" onClick={onJoin}>Join with a code <ChevronRight size={17} /></button>
           </div>
           <button className="demo-link" onClick={onDemo}>Or try the offline practice table</button>
+          {/* Phones hide the nav links, so repeat them here (shown only at ≤650px). */}
+          <div className="home-phone-links">
+            <button className="demo-link" onClick={onStats}>Leaderboard</button>
+            <button className="demo-link" onClick={onHowToPlay}>How to play</button>
+          </div>
           <div className="social-proof">
             <div className="stacked-avatars">
               {people.slice(1).map((p) => <Avatar key={p.name} person={p} small />)}
@@ -715,19 +721,38 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
 }
 
 function Stats({ onBack }: { onBack: () => void }) {
-  const [rivals, setRivals] = useState([
+  type Source = 'preview' | 'loading' | 'live' | 'error'
+  const configured = Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)
+  // Records are keyed by display name; use the name this device plays under.
+  const [playerName] = useState(savedName)
+  // Sample data is only for builds without Supabase (or devices without a saved name).
+  // Otherwise start in a loading state so sample names never flash before real data.
+  const [rivalSource, setRivalSource] = useState<Source>(() => configured && playerName.trim() ? 'loading' : 'preview')
+  const [rivals, setRivals] = useState(() => rivalSource === 'preview' ? [
     { name: 'Mia', games: 18, gameWins: 11, gameLosses: 7, matches: 6, matchWins: 4, matchLosses: 2, rate: 61, color: '#547ea8' },
     { name: 'Noor', games: 14, gameWins: 6, gameLosses: 8, matches: 5, matchWins: 2, matchLosses: 3, rate: 43, color: '#ac6b8f' },
     { name: 'Jamie', games: 9, gameWins: 7, gameLosses: 2, matches: 3, matchWins: 3, matchLosses: 0, rate: 78, color: '#8f7842' },
-  ])
-  const [liveData, setLiveData] = useState(false)
-  // Records are keyed by display name; use the name this device plays under.
-  const [playerName] = useState(savedName)
+  ] : [])
+  // Card totals come from their own query: summing head-to-head rows would count a
+  // multiplayer game once per opponent. Preview totals match the sample rivals above.
+  const [totalsSource, setTotalsSource] = useState<Source>(() => rivalSource === 'preview' ? 'preview' : 'loading')
+  const [totals, setTotals] = useState(() => totalsSource === 'preview'
+    ? { gamesPlayed: 41, gameWins: 24, matchesPlayed: 14, matchWins: 9 }
+    : { gamesPlayed: 0, gameWins: 0, matchesPlayed: 0, matchWins: 0 })
+  // The global board needs no name, so any configured build loads it live.
+  const [leaderSource, setLeaderSource] = useState<Source>(() => configured ? 'loading' : 'preview')
+  const [leaders, setLeaders] = useState(() => leaderSource === 'preview' ? [
+    { displayName: 'Jamie', gamesPlayed: 31, gameWins: 17, matchesPlayed: 9, matchWins: 5 },
+    { displayName: 'Mia', gamesPlayed: 34, gameWins: 15, matchesPlayed: 11, matchWins: 4 },
+    { displayName: 'Noor', gamesPlayed: 22, gameWins: 9, matchesPlayed: 7, matchWins: 3 },
+    { displayName: 'Ravi', gamesPlayed: 19, gameWins: 6, matchesPlayed: 5, matchWins: 1 },
+    { displayName: 'Lena', gamesPlayed: 12, gameWins: 4, matchesPlayed: 4, matchWins: 1 },
+  ] : [])
 
   useEffect(() => {
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-    if (!supabaseUrl || !anonKey || !playerName) return
+    if (!supabaseUrl || !anonKey || !playerName.trim()) return
     let cancelled = false
     fetchRivalrySummary({ supabaseUrl, anonKey }, playerName).then((rows) => {
       if (cancelled) return
@@ -743,15 +768,49 @@ function Stats({ onBack }: { onBack: () => void }) {
         rate: row.gamesPlayed ? Math.round((row.gameWins / row.gamesPlayed) * 100) : 0,
         color: colors[index % colors.length],
       })))
-      setLiveData(true)
-    }).catch(() => setLiveData(false))
+      setRivalSource('live')
+    }).catch(() => { if (!cancelled) setRivalSource('error') })
     return () => { cancelled = true }
   }, [playerName])
 
-  const totalGames = rivals.reduce((total, rival) => total + rival.games, 0)
-  const totalGameWins = rivals.reduce((total, rival) => total + rival.gameWins, 0)
-  const totalMatches = rivals.reduce((total, rival) => total + rival.matches, 0)
-  const totalMatchWins = rivals.reduce((total, rival) => total + rival.matchWins, 0)
+  useEffect(() => {
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+    if (!supabaseUrl || !anonKey || !playerName.trim()) return
+    let cancelled = false
+    fetchPlayerTotals({ supabaseUrl, anonKey }, playerName).then((result) => {
+      if (cancelled) return
+      setTotals(result)
+      setTotalsSource('live')
+    }).catch(() => { if (!cancelled) setTotalsSource('error') })
+    return () => { cancelled = true }
+  }, [playerName])
+
+  useEffect(() => {
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+    if (!supabaseUrl || !anonKey) return
+    let cancelled = false
+    fetchLeaderboard({ supabaseUrl, anonKey }, 10).then((rows) => {
+      if (cancelled) return
+      setLeaders(rows)
+      setLeaderSource('live')
+    }).catch(() => { if (!cancelled) setLeaderSource('error') })
+    return () => { cancelled = true }
+  }, [])
+
+  const sourceLabel: Record<Source, string> = { preview: 'Preview data', loading: 'Loading…', live: 'Live Supabase data', error: 'Unavailable' }
+  const loadError = 'Couldn’t load stats. Try again later.'
+  // Summary cards show placeholders until real data exists, never sample numbers.
+  const isReady = (source: Source) => source === 'live' || source === 'preview'
+  const pendingNote = (source: Source) => source === 'loading' ? 'Loading…' : 'Unavailable'
+  const totalsReady = isReady(totalsSource)
+  const rivalsReady = isReady(rivalSource)
+  // Matches the server's normalize_player_name so "  sahil " highlights "Sahil".
+  const normalizeName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
+  const viewerKey = normalizeName(playerName)
+  const leaderColors = ['#547ea8', '#ac6b8f', '#8f7842', '#4f8b75', '#ec6b45']
+
   const bestRival = [...rivals].sort((first, second) => second.rate - first.rate)[0]
   const closestRival = [...rivals].sort((first, second) => Math.abs(first.gameWins - first.gameLosses) - Math.abs(second.gameWins - second.gameLosses))[0]
   return (
@@ -759,18 +818,21 @@ function Stats({ onBack }: { onBack: () => void }) {
       <nav className="inner-nav"><Logo dark /><button className="icon-label-button" onClick={onBack}><ArrowLeft size={17} /> Back to game</button></nav>
       <section className="stats-wrap">
         <div className="stats-heading">
-          <div><div className="eyebrow eyebrow--green"><Trophy size={14} /> {liveData ? `${playerName}’s record` : 'Your record'}</div><h1>Friendly rivalries,<br /><em>properly settled.</em></h1></div>
-          <div className="career-card"><span>ALL-TIME GAME WINS</span><strong>{totalGameWins}</strong><small>from {totalGames} games · {totalGames ? Math.round(totalGameWins / totalGames * 100) : 0}%</small></div>
+          <div><div className="eyebrow eyebrow--green"><Trophy size={14} /> {rivalSource === 'preview' ? 'Your record · preview' : `${playerName.trim()}’s record`}</div><h1>Friendly rivalries,<br /><em>properly settled.</em></h1></div>
+          <div className="career-card"><span>ALL-TIME GAME WINS</span><strong>{totalsReady ? totals.gameWins : '—'}</strong><small>{totalsReady ? `from ${totals.gamesPlayed} games · ${totals.gamesPlayed ? Math.round(totals.gameWins / totals.gamesPlayed * 100) : 0}%` : pendingNote(totalsSource)}</small></div>
         </div>
         <div className="stat-grid">
-          <div className="stat-card accent"><Sparkles size={22} /><span>Match wins</span><b>{totalMatchWins}</b><small>from {totalMatches} series</small></div>
-          <div className="stat-card"><Swords size={22} /><span>Closest rival</span><b>{closestRival?.name ?? '—'}</b><small>{closestRival ? `${closestRival.gameWins}–${closestRival.gameLosses} in games` : 'No games yet'}</small></div>
-          <div className="stat-card"><Crown size={22} /><span>Best matchup</span><b>{bestRival?.name ?? '—'}</b><small>{bestRival ? `${bestRival.rate}% game win rate` : 'No games yet'}</small></div>
-          <div className="stat-card"><RotateCcw size={22} /><span>Series played</span><b>{totalMatches}</b><small>tracked separately from games</small></div>
+          <div className="stat-card accent"><Sparkles size={22} /><span>Match wins</span><b>{totalsReady ? totals.matchWins : '—'}</b><small>{totalsReady ? `from ${totals.matchesPlayed} series` : pendingNote(totalsSource)}</small></div>
+          <div className="stat-card"><Swords size={22} /><span>Closest rival</span><b>{closestRival?.name ?? '—'}</b><small>{!rivalsReady ? pendingNote(rivalSource) : closestRival ? `${closestRival.gameWins}–${closestRival.gameLosses} in games` : 'No games yet'}</small></div>
+          <div className="stat-card"><Crown size={22} /><span>Best matchup</span><b>{bestRival?.name ?? '—'}</b><small>{!rivalsReady ? pendingNote(rivalSource) : bestRival ? `${bestRival.rate}% game win rate` : 'No games yet'}</small></div>
+          <div className="stat-card"><RotateCcw size={22} /><span>Series played</span><b>{totalsReady ? totals.matchesPlayed : '—'}</b><small>{totalsReady ? 'tracked separately from games' : pendingNote(totalsSource)}</small></div>
         </div>
         <section className="rivalry-panel">
-          <div className="panel-title"><span><UsersRound size={20} /> Head to head</span><small>{liveData ? 'Live Supabase data' : 'Preview data'}</small></div>
+          <div className="panel-title"><span><UsersRound size={20} /> Head to head</span><small>{sourceLabel[rivalSource]}</small></div>
           <div className="rival-table-head"><span>Opponent</span><span>Games</span><span>Matches</span><span>Game win rate</span></div>
+          {rivalSource === 'loading' && <p className="panel-message">Loading…</p>}
+          {rivalSource === 'error' && <p className="panel-message">{loadError}</p>}
+          {rivalSource === 'live' && rivals.length === 0 && <p className="panel-message">No head-to-head games yet. Finish a game with friends to start a rivalry.</p>}
           {rivals.map((rival) => (
             <div className="rival-row" key={rival.name}>
               <div><span className="avatar avatar--small" style={{ background: rival.color }}>{rival.name[0]}</span><b>{rival.name}</b></div>
@@ -778,6 +840,29 @@ function Stats({ onBack }: { onBack: () => void }) {
               <div className="rate"><span><i style={{ width: `${rival.rate}%` }} /></span><b>{rival.rate}%</b></div>
             </div>
           ))}
+        </section>
+        <section className="rivalry-panel leaderboard-panel">
+          <div className="panel-title"><span><Crown size={20} /> Top players</span><small>{sourceLabel[leaderSource]}</small></div>
+          <div className="rival-table-head"><span>Player</span><span>Game wins</span><span>Series won</span><span>Game win rate</span></div>
+          {leaderSource === 'loading' && <p className="panel-message">Loading…</p>}
+          {leaderSource === 'error' && <p className="panel-message">{loadError}</p>}
+          {leaderSource === 'live' && leaders.length === 0 && <p className="panel-message">No games recorded yet. Finish a game to claim the top spot.</p>}
+          {leaders.map((leader, index) => {
+            const rate = leader.gamesPlayed ? Math.round((leader.gameWins / leader.gamesPlayed) * 100) : 0
+            const isViewer = viewerKey !== '' && normalizeName(leader.displayName) === viewerKey
+            return (
+              <div className={`rival-row${isViewer ? ' leader-row--you' : ''}`} key={leader.displayName} aria-current={isViewer ? 'true' : undefined}>
+                <div>
+                  <span className="leader-rank">{index + 1}</span>
+                  <span className="avatar avatar--small" style={{ background: leaderColors[index % leaderColors.length] }}>{leader.displayName[0]?.toUpperCase()}</span>
+                  <b>{leader.displayName}</b>
+                  {isViewer && <span className="leader-you">You</span>}
+                </div>
+                <span><b>{leader.gameWins}</b> / {leader.gamesPlayed}</span><span><b>{leader.matchWins}</b> / {leader.matchesPlayed}</span>
+                <div className="rate"><span><i style={{ width: `${rate}%` }} /></span><b>{rate}%</b></div>
+              </div>
+            )
+          })}
         </section>
         <p className="stats-note"><LockKeyhole size={15} /> Records use case-insensitive player names; no account is required.</p>
       </section>
