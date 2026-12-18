@@ -24,7 +24,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { fetchRivalrySummary } from './data/rivalry'
-import { scoreRound, type RoundScoreResult } from './game/scoring'
+import { scoreRound, type RoundScoreResult } from '../shared/engine/scoring'
 
 type Screen = 'home' | 'room' | 'game' | 'stats'
 type Suit = '♠' | '♥' | '♦' | '♣'

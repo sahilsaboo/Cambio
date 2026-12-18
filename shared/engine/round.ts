@@ -43,6 +43,7 @@ export type RoundCommand =
   | (CommandEnvelope & { type: 'end-turn'; actorId: PlayerId; skipNextPlayer?: boolean })
   | (CommandEnvelope & { type: 'call-cambio'; actorId: PlayerId })
   | (CommandEnvelope & { type: 'set-card-count'; playerId: PlayerId; cardCount: number })
+  | (CommandEnvelope & { type: 'remove-player'; playerId: PlayerId })
 
 interface EventEnvelope {
   roundId: string
@@ -58,6 +59,7 @@ export type RoundEvent =
   | (EventEnvelope & { type: 'cambio-called'; callerId: PlayerId; automatic: boolean })
   | (EventEnvelope & { type: 'card-count-changed'; playerId: PlayerId; cardCount: number })
   | (EventEnvelope & { type: 'round-ended'; callerId: PlayerId })
+  | (EventEnvelope & { type: 'player-removed'; playerId: PlayerId })
 
 export type RoundErrorCode =
   | 'INVALID_ACTOR'
@@ -67,6 +69,7 @@ export type RoundErrorCode =
   | 'NOT_CURRENT_PLAYER'
   | 'PLAYER_PROTECTED'
   | 'REVISION_CONFLICT'
+  | 'TOO_FEW_PLAYERS'
 
 export interface RoundError {
   code: RoundErrorCode
@@ -84,6 +87,7 @@ type EventDraft =
   | { type: 'cambio-called'; callerId: PlayerId; automatic: boolean }
   | { type: 'card-count-changed'; playerId: PlayerId; cardCount: number }
   | { type: 'round-ended'; callerId: PlayerId }
+  | { type: 'player-removed'; playerId: PlayerId }
 
 const DEDUPLICATION_WINDOW = 128
 
@@ -182,6 +186,7 @@ function reduceCommand(
   command: RoundCommand,
 ): { ok: true; state: RoundState; drafts: EventDraft[] } | { ok: false; state: RoundState; error: RoundError } {
   if (command.type === 'set-card-count') return setCardCount(state, command)
+  if (command.type === 'remove-player') return removePlayer(state, command.playerId)
   if (state.phase === 'ended') return failure(state, 'INVALID_PHASE', 'The round has already ended.')
   if (!hasPlayer(state, command.actorId)) return failure(state, 'INVALID_ACTOR', 'The actor is not seated in this round.')
   if (state.currentPlayerId !== command.actorId) return failure(state, 'NOT_CURRENT_PLAYER', 'Only the current player may perform this action.')
@@ -234,6 +239,44 @@ function setCardCount(
   const drafts: EventDraft[] = [{ type: 'card-count-changed', playerId: command.playerId, cardCount: command.cardCount }]
   if (nextState.phase === 'playing') return settleAutomaticCambio(nextState, drafts)
   return { ok: true, state: nextState, drafts }
+}
+
+/**
+ * Removes a player mid-round (host decision for a disconnected player). Their
+ * turn, if active, passes on as if it had ended. The protected Cambio caller
+ * cannot be removed, and at least two players must remain.
+ */
+function removePlayer(
+  state: RoundState,
+  playerId: PlayerId,
+): { ok: true; state: RoundState; drafts: EventDraft[] } | { ok: false; state: RoundState; error: RoundError } {
+  if (!hasPlayer(state, playerId)) return failure(state, 'INVALID_ACTOR', 'The player is not seated in this round.')
+  if (state.phase === 'ended') return failure(state, 'INVALID_PHASE', 'The round has already ended.')
+  if (isPlayerProtected(state, playerId)) return failure(state, 'PLAYER_PROTECTED', 'The Cambio caller cannot be removed during final turns.')
+  if (state.players.length <= 2) return failure(state, 'TOO_FEW_PLAYERS', 'At least two players must remain in the round.')
+
+  const ids = state.players.map((player) => player.id)
+  const removedIndex = ids.indexOf(playerId)
+  const players = state.players.filter((player) => player.id !== playerId)
+  const drafts: EventDraft[] = [{ type: 'player-removed', playerId }]
+  const wasCurrent = state.currentPlayerId === playerId
+
+  if (state.phase === 'final-turns') {
+    const remaining = state.finalTurnsRemaining.filter((id) => id !== playerId)
+    if (remaining.length === 0) {
+      drafts.push({ type: 'round-ended', callerId: state.callerId as PlayerId })
+      return { ok: true, drafts, state: { ...state, players, phase: 'ended', currentPlayerId: null, turnStage: null, finalTurnsRemaining: [] } }
+    }
+    const next: RoundState = wasCurrent
+      ? { ...state, players, finalTurnsRemaining: remaining, currentPlayerId: remaining[0], turnStage: 'start', turnNumber: state.turnNumber + 1 }
+      : { ...state, players, finalTurnsRemaining: remaining }
+    return { ok: true, state: next, drafts }
+  }
+
+  if (!wasCurrent) return { ok: true, state: { ...state, players }, drafts }
+  const nextPlayerId = ids[(removedIndex + 1) % ids.length]
+  const next: RoundState = { ...state, players, currentPlayerId: nextPlayerId, turnStage: 'start', turnNumber: state.turnNumber + 1 }
+  return settleAutomaticCambio(next, drafts)
 }
 
 function settleAutomaticCambio(

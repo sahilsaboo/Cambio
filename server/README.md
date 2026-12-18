@@ -88,7 +88,7 @@ Every client command includes a unique `commandId`. State-changing commands also
 
 All messages enter one per-room promise queue. `match.claim` checks the explicit matching-window sequence and target reservation before calling the authoritative rules adapter. The adapter and target reservation complete inside that same serialized operation, so two simultaneous claims cannot both win.
 
-`src/game-engine-adapter.ts` currently rejects gameplay with `RULES_ENGINE_NOT_READY`. Wire the shared game reducer into its three functions before enabling real games:
+`src/game-engine-adapter.ts` currently rejects gameplay with `RULES_ENGINE_NOT_READY`. The rules engine now lives in `../shared/engine` (`applyGameCommand`, `viewFor`, `eventsFor`); wire it into these functions before enabling real games:
 
 - `applyGameAction`
 - `applyMatchClaim`

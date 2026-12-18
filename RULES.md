@@ -18,7 +18,7 @@ This is the living rules specification for this version of Cambio. Game behavior
 ### Deck
 
 - Each deck is a standard 52-card deck with no Jokers.
-- The host chooses how many decks the game uses.
+- The host chooses how many decks the game uses, from 1 to 4.
 - A game can start only if at least 10 cards remain in the draw pile after dealing every hand and flipping the first discard. Otherwise the host must add a deck or reduce the hand size.
 - When the draw pile runs out, the top discard stays face-up and the rest of the discard pile is shuffled to form a new draw pile.
 
@@ -58,6 +58,9 @@ This is the living rules specification for this version of Cambio. Game behavior
 - When a player receives a penalty card, that player chooses where it is placed.
 - When a player receives a card transferred by another player, the receiving player chooses where it is placed.
 - A received card may occupy an existing empty position or create a new position at the end of either row.
+- A received card (penalty or transfer) sits face-down beside the player's board until placed. It counts toward their score and cannot be targeted.
+- Owed and received cards change the boards, so they must be settled before the next turn begins. No player may draw, take the discard, or call Cambio while any card is still owed or waiting to be placed. Matching may continue meanwhile.
+- The player who owes the card also cannot match again or tap **Done** until they give it.
 
 ### Drawing and replacing
 
@@ -125,7 +128,7 @@ This is the living rules specification for this version of Cambio. Game behavior
 - There is no fixed limit on the number of valid matches that may be made during a matching window, and one player may match more than once in the same window.
 - Every card revealed by a match attempt, correct or incorrect, is shown to all players.
 - Matching continues while the current player resolves a power. If a card the power player selected is removed by a match, the power player selects again.
-- After the last final turn, the matching window stays open until every connected player taps **Done**. Disconnected players and the Cambio caller count as done automatically. The round is then scored.
+- After the last final turn, the matching window stays open until every connected player taps **Done**. A player who has tapped Done can no longer match. Disconnected players and the Cambio caller count as done automatically. The round is then scored.
 
 #### Correctly matching your own card
 
@@ -157,7 +160,10 @@ This is the living rules specification for this version of Cambio. Game behavior
   - wait for them to reconnect,
   - skip their turns until they reconnect, or
   - remove them from the game.
+- If a disconnected player is holding up the table with an owed or unplaced card, the host may resolve it for them: received cards go into the first empty position (or a new position at the end of the shorter row), and a random card from their board is given to the player they owe.
+- Skipping a disconnected player's turn forfeits it: a card they drew from the deck is discarded face-up with no power, and a card they took from the discard pile goes back.
 - A removed player's cards are placed unseen at the bottom of the draw pile. The removed player loses that game and leaves the current series.
+- The host cannot remove the Cambio caller after Cambio is called, or remove a player if fewer than two would remain.
 
 ## Open decisions
 
