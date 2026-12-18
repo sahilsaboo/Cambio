@@ -44,6 +44,7 @@ The public operations are:
 ```sql
 select * from public.get_rivalry_summary('Sahil');
 select * from public.get_leaderboard(10);
+select * from public.get_player_totals('Sahil');
 ```
 
 `get_rivalry_summary` returns aggregate records and opponent display names, not game rows, UUIDs, scores, rooms, or card data. Because names are not private credentials, anyone who knows a name can read that name's aggregate record.
@@ -54,6 +55,8 @@ select * from public.get_leaderboard(10);
 - `matches_played`: the player's `match_players` rows in completed matches, including players who left mid-series (the same rule as `rivalry_totals`). `match_wins`: completed matches whose `winner_player_id` is the player.
 - Players appear once they have a recorded game or a completed match.
 - Ranking: game wins, then game win rate (wins ÷ games played), then case-insensitive name.
+
+`get_player_totals(p_player_name text)` (also migration 005) returns exactly one row, `games_played, game_wins, matches_played, match_wins`, with the same definitions (zeros for an unknown name). The stats screen's summary cards use it because summing `get_rivalry_summary` rows counts a multiplayer game once per opponent. Both functions read the internal `player_totals` view, which, like `rivalry_totals`, is not readable by `anon` or `authenticated`.
 
 Never put `SUPABASE_SERVICE_ROLE_KEY` in Vite variables or browser code. Configure it only as a secret on the Cloudflare Worker and call the mutation RPCs from the authoritative room.
 
@@ -109,7 +112,7 @@ The JSON field names in `p_players` are part of the server contract. Scores may 
 
 ## Browser read helper
 
-[`src/data/rivalry.ts`](../src/data/rivalry.ts) and [`src/data/leaderboard.ts`](../src/data/leaderboard.ts) provide dependency-free, typed `fetchRivalrySummary` and `fetchLeaderboard` helpers for the stats screen. They need only the project URL and public anon (or `sb_publishable_`) key.
+[`src/data/rivalry.ts`](../src/data/rivalry.ts) and [`src/data/leaderboard.ts`](../src/data/leaderboard.ts) provide dependency-free, typed `fetchRivalrySummary`, `fetchLeaderboard`, and `fetchPlayerTotals` helpers for the stats screen. They need only the project URL and public anon (or `sb_publishable_`) key.
 
 ## Privacy and limitations
 

@@ -16,7 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { fetchLeaderboard } from './data/leaderboard'
+import { fetchLeaderboard, fetchPlayerTotals } from './data/leaderboard'
 import { fetchRivalrySummary } from './data/rivalry'
 import { roomCodeFromPath } from './net/config'
 import { savedName, savedSession } from './net/session'
@@ -745,6 +745,12 @@ function Stats({ onBack }: { onBack: () => void }) {
     { name: 'Noor', games: 14, gameWins: 6, gameLosses: 8, matches: 5, matchWins: 2, matchLosses: 3, rate: 43, color: '#ac6b8f' },
     { name: 'Jamie', games: 9, gameWins: 7, gameLosses: 2, matches: 3, matchWins: 3, matchLosses: 0, rate: 78, color: '#8f7842' },
   ] : [])
+  // Card totals come from their own query: summing head-to-head rows would count a
+  // multiplayer game once per opponent. Preview totals match the sample rivals above.
+  const [totalsSource, setTotalsSource] = useState<Source>(() => rivalSource === 'preview' ? 'preview' : 'loading')
+  const [totals, setTotals] = useState(() => totalsSource === 'preview'
+    ? { gamesPlayed: 41, gameWins: 24, matchesPlayed: 14, matchWins: 9 }
+    : { gamesPlayed: 0, gameWins: 0, matchesPlayed: 0, matchWins: 0 })
   // The global board needs no name, so any configured build loads it live.
   const [leaderSource, setLeaderSource] = useState<Source>(() => configured ? 'loading' : 'preview')
   const [leaders, setLeaders] = useState(() => leaderSource === 'preview' ? [
@@ -782,6 +788,19 @@ function Stats({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+    if (!supabaseUrl || !anonKey || !playerName.trim()) return
+    let cancelled = false
+    fetchPlayerTotals({ supabaseUrl, anonKey }, playerName).then((result) => {
+      if (cancelled) return
+      setTotals(result)
+      setTotalsSource('live')
+    }).catch(() => { if (!cancelled) setTotalsSource('error') })
+    return () => { cancelled = true }
+  }, [playerName])
+
+  useEffect(() => {
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
     if (!supabaseUrl || !anonKey) return
     let cancelled = false
     fetchLeaderboard({ supabaseUrl, anonKey }, 10).then((rows) => {
@@ -794,18 +813,16 @@ function Stats({ onBack }: { onBack: () => void }) {
 
   const sourceLabel: Record<Source, string> = { preview: 'Preview data', loading: 'Loading…', live: 'Live Supabase data', error: 'Unavailable' }
   const loadError = 'Couldn’t load stats. Try again later.'
-  // Summary cards show placeholders until real totals exist, never sample numbers.
-  const statsReady = rivalSource === 'live' || rivalSource === 'preview'
-  const pendingNote = rivalSource === 'loading' ? 'Loading…' : 'Unavailable'
+  // Summary cards show placeholders until real data exists, never sample numbers.
+  const isReady = (source: Source) => source === 'live' || source === 'preview'
+  const pendingNote = (source: Source) => source === 'loading' ? 'Loading…' : 'Unavailable'
+  const totalsReady = isReady(totalsSource)
+  const rivalsReady = isReady(rivalSource)
   // Matches the server's normalize_player_name so "  sahil " highlights "Sahil".
   const normalizeName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
   const viewerKey = normalizeName(playerName)
   const leaderColors = ['#547ea8', '#ac6b8f', '#8f7842', '#4f8b75', '#ec6b45']
 
-  const totalGames = rivals.reduce((total, rival) => total + rival.games, 0)
-  const totalGameWins = rivals.reduce((total, rival) => total + rival.gameWins, 0)
-  const totalMatches = rivals.reduce((total, rival) => total + rival.matches, 0)
-  const totalMatchWins = rivals.reduce((total, rival) => total + rival.matchWins, 0)
   const bestRival = [...rivals].sort((first, second) => second.rate - first.rate)[0]
   const closestRival = [...rivals].sort((first, second) => Math.abs(first.gameWins - first.gameLosses) - Math.abs(second.gameWins - second.gameLosses))[0]
   return (
@@ -814,13 +831,13 @@ function Stats({ onBack }: { onBack: () => void }) {
       <section className="stats-wrap">
         <div className="stats-heading">
           <div><div className="eyebrow eyebrow--green"><Trophy size={14} /> {rivalSource === 'preview' ? 'Your record · preview' : `${playerName.trim()}’s record`}</div><h1>Friendly rivalries,<br /><em>properly settled.</em></h1></div>
-          <div className="career-card"><span>ALL-TIME GAME WINS</span><strong>{statsReady ? totalGameWins : '—'}</strong><small>{statsReady ? `from ${totalGames} games · ${totalGames ? Math.round(totalGameWins / totalGames * 100) : 0}%` : pendingNote}</small></div>
+          <div className="career-card"><span>ALL-TIME GAME WINS</span><strong>{totalsReady ? totals.gameWins : '—'}</strong><small>{totalsReady ? `from ${totals.gamesPlayed} games · ${totals.gamesPlayed ? Math.round(totals.gameWins / totals.gamesPlayed * 100) : 0}%` : pendingNote(totalsSource)}</small></div>
         </div>
         <div className="stat-grid">
-          <div className="stat-card accent"><Sparkles size={22} /><span>Match wins</span><b>{statsReady ? totalMatchWins : '—'}</b><small>{statsReady ? `from ${totalMatches} series` : pendingNote}</small></div>
-          <div className="stat-card"><Swords size={22} /><span>Closest rival</span><b>{closestRival?.name ?? '—'}</b><small>{!statsReady ? pendingNote : closestRival ? `${closestRival.gameWins}–${closestRival.gameLosses} in games` : 'No games yet'}</small></div>
-          <div className="stat-card"><Crown size={22} /><span>Best matchup</span><b>{bestRival?.name ?? '—'}</b><small>{!statsReady ? pendingNote : bestRival ? `${bestRival.rate}% game win rate` : 'No games yet'}</small></div>
-          <div className="stat-card"><RotateCcw size={22} /><span>Series played</span><b>{statsReady ? totalMatches : '—'}</b><small>{statsReady ? 'tracked separately from games' : pendingNote}</small></div>
+          <div className="stat-card accent"><Sparkles size={22} /><span>Match wins</span><b>{totalsReady ? totals.matchWins : '—'}</b><small>{totalsReady ? `from ${totals.matchesPlayed} series` : pendingNote(totalsSource)}</small></div>
+          <div className="stat-card"><Swords size={22} /><span>Closest rival</span><b>{closestRival?.name ?? '—'}</b><small>{!rivalsReady ? pendingNote(rivalSource) : closestRival ? `${closestRival.gameWins}–${closestRival.gameLosses} in games` : 'No games yet'}</small></div>
+          <div className="stat-card"><Crown size={22} /><span>Best matchup</span><b>{bestRival?.name ?? '—'}</b><small>{!rivalsReady ? pendingNote(rivalSource) : bestRival ? `${bestRival.rate}% game win rate` : 'No games yet'}</small></div>
+          <div className="stat-card"><RotateCcw size={22} /><span>Series played</span><b>{totalsReady ? totals.matchesPlayed : '—'}</b><small>{totalsReady ? 'tracked separately from games' : pendingNote(totalsSource)}</small></div>
         </div>
         <section className="rivalry-panel">
           <div className="panel-title"><span><UsersRound size={20} /> Head to head</span><small>{sourceLabel[rivalSource]}</small></div>

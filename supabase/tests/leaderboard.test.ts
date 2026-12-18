@@ -127,3 +127,61 @@ describe('get_leaderboard', () => {
     }
   })
 })
+
+describe('get_player_totals', () => {
+  async function totals(name: string | null, role = 'anon') {
+    await db.exec(`set role ${role}`)
+    try {
+      const { rows } = await db.query<Omit<LeaderRow, 'display_name'>>('select * from public.get_player_totals($1)', [name])
+      return rows
+    } finally {
+      await db.exec('reset role')
+    }
+  }
+
+  it('counts a 3-player game once, unlike summing head-to-head pairs', async () => {
+    await game(['Ada'], ['Bo', 'Cy'])
+    expect(await totals('Ada')).toEqual([{ games_played: 1, game_wins: 1, matches_played: 0, match_wins: 0 }])
+    // The head-to-head view sees that one game twice (once per opponent).
+    const { rows } = await db.query<{ games: number; wins: number }>(
+      'select sum(games_played)::int as games, sum(game_wins)::int as wins from public.get_rivalry_summary($1)', ['Ada'])
+    expect(rows[0]).toEqual({ games: 2, wins: 2 })
+  })
+
+  it('counts completed series once each and ignores unfinished ones', async () => {
+    const trio = [{ display_name: 'Ada', seat: 0 }, { display_name: 'Bo', seat: 1 }, { display_name: 'Cy', seat: 2 }]
+    await rpc(db, 'start_tracked_match', { p_authority_match_id: 'm1', p_authority_room_id: 'room-1', p_best_of: 1, p_players: trio })
+    await game(['Ada'], ['Bo', 'Cy'], 'm1')
+    await rpc(db, 'complete_tracked_match', { p_authority_match_id: 'm1', p_winner_name: 'Ada' })
+    await rpc(db, 'start_tracked_match', { p_authority_match_id: 'm2', p_authority_room_id: 'room-1', p_best_of: 3, p_players: trio })
+
+    expect(await totals('Ada')).toEqual([{ games_played: 1, game_wins: 1, matches_played: 1, match_wins: 1 }])
+    expect(await totals('Bo')).toEqual([{ games_played: 1, game_wins: 0, matches_played: 1, match_wins: 0 }])
+  })
+
+  it('matches names case-insensitively and agrees with the leaderboard', async () => {
+    await game(['Ada'], ['Bo'])
+    await game(['Bo'], ['Ada', 'Cy'])
+    const board = (await leaderboard(10)).find((row) => row.display_name === 'Ada')
+    expect(await totals('  aDA ')).toEqual([{
+      games_played: board?.games_played, game_wins: board?.game_wins, matches_played: board?.matches_played, match_wins: board?.match_wins,
+    }])
+  })
+
+  it('returns one row of zeros for unknown or missing names', async () => {
+    const zeros = [{ games_played: 0, game_wins: 0, matches_played: 0, match_wins: 0 }]
+    expect(await totals('Nobody')).toEqual(zeros)
+    expect(await totals(null)).toEqual(zeros)
+  })
+
+  it('is callable by anon and authenticated, while the totals view stays private', async () => {
+    await game(['Ada'], ['Bo'])
+    await expect(totals('Ada', 'authenticated')).resolves.toHaveLength(1)
+    await db.exec('set role anon')
+    try {
+      await expect(db.query('select * from public.player_totals')).rejects.toThrow(/permission denied/)
+    } finally {
+      await db.exec('reset role')
+    }
+  })
+})
