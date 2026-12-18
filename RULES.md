@@ -25,6 +25,9 @@ This is the living rules specification for this version of Cambio. Game behavior
 
 ### Starting a round
 
+- A game can be dealt once every player in the room is connected and ready. The host can deal right away.
+- When every player is connected and ready and the host could deal, the room deals automatically after a 3-second countdown. Anyone un-readying, leaving, disconnecting, or joining cancels it. A host change to the settings or series length restarts it. While a series decision is pending, nothing is dealt.
+- After a game, players can tap **Ready for next game** on the result screen to ready up and return to the room.
 - The host chooses the starting number of cards per player.
 - The starting number must be even, from 2 to 12. Common choices are 4, 6, 8, and 10.
 - Players may have an odd number of cards later in the round as cards are removed or penalties are added.

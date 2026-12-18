@@ -25,6 +25,8 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 - Live multiplayer table for 2–6 players (seating tuned for 2–4): draw, swap, powers, matching races, gives and placements, Cambio, final turns, the Done window, and scored results with every hand revealed
 - Host options when a player drops mid-game: skip this turn, skip until back, settle their cards, or remove them
 - Best-of-X series with tiebreaks, host-proposed extensions, and unanimous extension votes
+- End-of-game flow: series standings on the result screen, **Ready for next game**, an automatic deal 3 seconds after everyone is ready, and the series score in the table's top bar
+- Tab alert: the page title flashes "Your turn" while it's your move (or you owe or must place a card) and the tab is in the background
 - Results saved to Supabase from the realtime server through a retrying outbox; the stats screen reads the player's live head-to-head record
 - Offline practice table (the original local prototype) linked from the home page
 - Configurable even starting hand size (2–12, with 4/6/8/10 shortcuts)

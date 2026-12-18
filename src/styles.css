@@ -461,3 +461,23 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .card-slot--targeted .playing-card { animation: targetGlow 1s ease-in-out 4; }
 @keyframes targetGlow { 50% { box-shadow: 0 0 0 4px rgba(232, 101, 67, .75), 0 8px 18px rgba(6, 26, 20, .3); } }
 .card-mark { position: absolute; z-index: 2; left: 50%; bottom: -7px; transform: translateX(-50%); max-width: 74px; padding: 2px 5px; border-radius: 4px; background: #f7f0e3; color: #9a3a20; box-shadow: 0 2px 6px rgba(0,0,0,.25); font-size: 7.5px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+/* ---- End-of-game flow: series score in the nav, series standings, ready for next game, auto-deal countdown ---- */
+.turn-status .series-score { padding-left: 8px; border-left: 1px solid rgba(255,255,255,.15); color: #f4e8d0; font-weight: 700; white-space: nowrap; }
+.series-score-full { display: inline-block; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.series-score-short { display: none; }
+.round-result { max-height: calc(100vh - 30px); overflow-y: auto; }
+.round-result .result-series { margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--muted); font-size: 12px; }
+.round-result .result-series b { color: var(--green); }
+.score-list--compact > div { min-height: 36px; }
+.score-list--compact b { font-size: 16px; }
+.round-result .result-note { margin: -8px 0 16px; color: var(--muted); font-size: 12px; }
+.result-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.result-actions .button { flex: 1 1 auto; justify-content: center; }
+.room-footer .deal-countdown { color: var(--green); font-weight: 700; }
+@media (max-width: 650px) {
+  .turn-status { flex-wrap: wrap; justify-content: center; row-gap: 2px; }
+  .turn-status .series-score { flex-basis: 100%; padding-left: 0; border-left: 0; text-align: center; }
+  .series-score-full { display: none; }
+  .series-score-short { display: inline-block; max-width: 56vw; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  .round-result { padding: 26px 22px; }
+}

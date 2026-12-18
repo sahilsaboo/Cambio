@@ -21,7 +21,7 @@ import {
 import { drawPileAfterDeal, minimumDeckCount, validateGameConfig } from '../../shared/engine/setup'
 import { MAX_BEST_OF, MIN_BEST_OF, winsNeeded } from '../../shared/engine/series'
 import { MAX_DECKS, MAX_PLAYERS, MIN_PLAYERS, type GameConfig } from '../../shared/engine/types'
-import type { RoomEvent, RoomSnapshot } from '../../shared/protocol'
+import { AUTO_START_DELAY_MS, type RoomEvent, type RoomSnapshot } from '../../shared/protocol'
 import { inviteUrl } from '../net/config'
 import { CommandError, useRoom, type CommandInput } from '../net/useRoom'
 import { Avatar, Logo } from '../ui/common'
@@ -167,6 +167,10 @@ export function Lobby({
         run={runOnTable}
         onLeave={() => onExit(null, false)}
         onDismissResult={() => setDismissedResultFor(snapshot.gameNumber)}
+        onReadyForNext={() => {
+          setDismissedResultFor(snapshot.gameNumber)
+          void run({ type: 'room.set-ready', ready: true })
+        }}
       />
     )
   }
@@ -324,7 +328,9 @@ export function Lobby({
           <div className="room-footer">
             <div>
               <ShieldCheck size={18} />
-              <span>{isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}</span>
+              {snapshot.autoStartAt !== null
+                ? <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} />
+                : <span>{isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}</span>}
             </div>
             <div className="room-footer-actions">
               <button
@@ -348,6 +354,20 @@ export function Lobby({
       </section>
     </main>
   )
+}
+
+/**
+ * The server's auto-deal countdown. Keyed by the deal time, so a restarted
+ * countdown remounts. Capped at the full delay in case this device's clock runs behind the server's.
+ */
+function DealCountdown({ at }: { at: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 200)
+    return () => window.clearInterval(timer)
+  }, [])
+  const seconds = Math.min(AUTO_START_DELAY_MS / 1000, Math.ceil((at - now) / 1000))
+  return <span className="deal-countdown" role="status">{seconds > 0 ? `Everyone is ready. Dealing in ${seconds}…` : 'Dealing…'}</span>
 }
 
 /** The first reason the host cannot start yet, or null. Mirrors the server's checks. */

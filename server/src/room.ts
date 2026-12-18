@@ -2,7 +2,7 @@ import { createCryptoRng } from '../../shared/engine/cards'
 import type { PlayerId } from '../../shared/engine/types'
 import { eventsFor } from '../../shared/engine/view'
 import { extractCommandId, parseClientCommand, type RoomEvent, type ServerMessage } from '../../shared/protocol'
-import { addPlayer, applyClientCommand, applyConnectionChange, CLOSE_REMOVED, createRoom, snapshotFor, type CoreContext } from './room-core'
+import { addPlayer, applyClientCommand, applyConnectionChange, CLOSE_REMOVED, createRoom, runAutoStart, snapshotFor, type CoreContext } from './room-core'
 import { deliver, MAX_TRACKING_ATTEMPTS, retryDelayMs, type SupabaseConfig } from './tracking'
 import type { Env, JoinResponse, SocketAttachment, StoredPlayer, StoredRoom } from './types'
 import { errorResponse, json, normalizePlayerName, playerNameKey, randomToken } from './utils'
@@ -26,8 +26,8 @@ export class CambioRoom implements DurableObject {
     void this.env
     this.state.blockConcurrencyWhile(async () => {
       const stored = await this.state.storage.get<StoredRoom>(ROOM_KEY)
-      // Rooms saved by earlier versions are discarded.
-      this.room = stored?.schemaVersion === 3 ? stored : null
+      // Rooms saved by earlier versions are discarded. Fields added within version 3 get defaults.
+      this.room = stored?.schemaVersion === 3 ? { ...stored, autoStartAt: stored.autoStartAt ?? null } : null
     })
   }
 
@@ -238,26 +238,57 @@ export class CambioRoom implements DurableObject {
     return url && serviceKey ? { url, serviceKey } : null
   }
 
-  private async scheduleDelivery(): Promise<void> {
+  // -------------------------------------------------------------------------
+  // Alarm: a Durable Object has one, shared by auto-deal and outbox delivery.
+  // It is set to the earlier of the two due times; on wake it does whichever is due.
+
+  /** When the next outbox call should go out, or null if there is nothing to send. */
+  private nextDeliveryAt(): number | null {
     const next = this.room?.outbox[0]
-    if (!next || !this.supabase()) return
-    if ((await this.state.storage.getAlarm()) === null) await this.state.storage.setAlarm(Math.max(Date.now(), next.notBefore))
+    return next && this.supabase() ? Math.max(Date.now(), next.notBefore) : null
+  }
+
+  /**
+   * Points the alarm at the earliest due job. A stale alarm left behind (say,
+   * for a cancelled countdown) is harmless: it wakes, finds nothing due, and re-arms.
+   * Inside alarm() the alarm is always rewritten, since the one running is about to be cleared.
+   */
+  private async scheduleAlarm(force = false): Promise<void> {
+    const due = [this.room?.autoStartAt ?? null, this.nextDeliveryAt()].filter((time): time is number => time !== null)
+    if (due.length === 0) return
+    const next = Math.min(...due)
+    if (force || (await this.state.storage.getAlarm()) !== next) await this.state.storage.setAlarm(next)
   }
 
   async alarm(): Promise<void> {
+    await this.enqueue(() => this.autoStart())
+    await this.deliverOutbox()
+    await this.enqueue(() => this.scheduleAlarm(true))
+  }
+
+  /** Deals the next game if the countdown is due. runAutoStart re-checks everything, so early or stale alarms do nothing. */
+  private async autoStart(): Promise<void> {
+    if (!this.room) return
+    const result = runAutoStart(this.room, this.context(this.connectedPlayers()))
+    if (!result) return
+    await this.persist()
+    if (result.ok) this.broadcastUpdate(result.events)
+    else {
+      console.warn(`Auto-deal skipped: ${result.code} ${result.message}`)
+      this.broadcastUpdate([])
+    }
+  }
+
+  private async deliverOutbox(): Promise<void> {
     const config = this.supabase()
     if (!config || !this.room) return
     let delivered = false
     for (let step = 0; step < 50; step += 1) {
       const call = this.room?.outbox[0]
-      if (!call) break
-      if (call.notBefore > Date.now()) {
-        await this.state.storage.setAlarm(call.notBefore)
-        break
-      }
+      if (!call || call.notBefore > Date.now()) break
       // The network call happens outside the queue so games never wait on the database.
       const result = await deliver(config, call)
-      let retryAt: number | null = null
+      let retrying = false
       await this.enqueue(async () => {
         const room = this.room
         if (!room) return
@@ -275,15 +306,12 @@ export class CambioRoom implements DurableObject {
           } else {
             console.warn(`Tracking call ${entry.fn} failed (attempt ${entry.attempts}), retrying: ${result.message}`)
             entry.notBefore = Date.now() + retryDelayMs(entry.attempts)
-            retryAt = entry.notBefore
+            retrying = true
           }
         }
         await this.state.storage.put(ROOM_KEY, room)
       })
-      if (retryAt !== null) {
-        await this.state.storage.setAlarm(retryAt)
-        break
-      }
+      if (retrying) break
     }
     if (delivered) this.broadcastUpdate([])
   }
@@ -353,7 +381,7 @@ export class CambioRoom implements DurableObject {
     this.room.tickets = this.room.tickets.filter((ticket) => ticket.expiresAt > Date.now())
     this.room.lastActivityAt = Date.now()
     await this.state.storage.put(ROOM_KEY, this.room)
-    await this.scheduleDelivery()
+    await this.scheduleAlarm()
   }
 
   private sendError(socket: WebSocket, commandId: string | undefined, code: string, message: string): void {
