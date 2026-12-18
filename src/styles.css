@@ -492,3 +492,43 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 @media (max-width: 650px) {
   .home-phone-links { display: flex; gap: 20px; }
 }
+
+/* ---- Phone layout: Call Cambio in the message bar, and 5–6 player seats that fit ---- */
+/* The dock becomes a grid so the button shares the toast's row instead of floating over your hand. */
+@media (max-width: 900px) {
+  .table-dock { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; align-items: center; justify-items: center; column-gap: 8px; }
+  .table-dock > *, .table-dock .your-area > * { grid-column: 1 / -1; }
+  .table-dock .your-area { display: contents; }
+  .table-dock .game-toast { grid-column: 1; justify-self: stretch; min-height: 40px; max-width: none; text-align: left; }
+  /* The narrower toast wraps more often; keep the turn badge from being squeezed. */
+  .table-dock .game-toast span { flex: 0 0 auto; }
+  /* Dense flow backfills the button into the empty cell beside the toast. */
+  .table-dock .cambio-button { grid-column: 2; position: static; min-height: 40px; }
+}
+/* Five or six players: three seats share the top edge, so each gets a fixed slot and its cards shrink to fit it. */
+@media (max-width: 650px) {
+  .game-table--opponents-4 { --top-slot: calc((100vw - 20px) / 2); }
+  .game-table--opponents-5 { --top-slot: calc((100vw - 28px) / 3); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--top-left, .opponent--top, .opponent--top-right) { top: 10px; width: var(--top-slot); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--top-left { left: 6px; transform: none; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--top-right { left: auto; right: 6px; transform: none; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--top-left, .opponent--top, .opponent--top-right) .opponent-info { flex-direction: row; gap: 5px; margin-bottom: 5px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-info .avatar { width: 26px; height: 26px; font-size: 10px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-info > span { min-width: 0; max-width: 100%; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent-info b, .opponent-info small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand { width: max-content; margin-inline: auto; gap: 3px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--active .opponent-hand { outline-offset: 3px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--top-left, .opponent--top, .opponent--top-right) .opponent-hand { --seat-card: min(34px, calc((var(--top-slot) - (var(--card-columns) - 1) * 3px) / var(--card-columns))); }
+  /* Side seats run vertically, so a long hand shrinks to keep clear of the top seats and the dock. */
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--left, .opponent--right) { top: 43%; max-width: 80px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--left { left: 6px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--right { right: 6px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--left, .opponent--right) .opponent-hand { --seat-card: min(31px, calc((230px - (var(--card-rows) - 1) * 3px) / var(--card-rows) / 1.38)); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand :is(.playing-card, .card-slot--empty) { width: var(--seat-card); height: calc(var(--seat-card) * 1.38); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .playing-card--hidden { padding: 3px; border-width: 2px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-back-pattern span { font-size: 10px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-corner { top: 3px; left: 3px; font-size: 8px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-corner i { margin-top: 1px; font-size: 6px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-suit { font-size: 16px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .table-center { transform: translate(-50%, -50%) scale(.78); }
+}
