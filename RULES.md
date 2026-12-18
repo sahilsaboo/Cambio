@@ -19,16 +19,20 @@ This is the living rules specification for this version of Cambio. Game behavior
 
 - Each deck is a standard 52-card deck with no Jokers.
 - The host chooses how many decks the game uses, from 1 to 4.
-- A game can start only if at least 10 cards remain in the draw pile after dealing every hand and flipping the first discard. Otherwise the host must add a deck or reduce the hand size.
+- A game can start only if at least 10 cards remain in the draw pile after dealing every hand. Otherwise the host must add a deck or reduce the hand size.
 - When the draw pile runs out, the top discard stays face-up and the rest of the discard pile is shuffled to form a new draw pile.
+- If the draw pile is empty and the discard pile has fewer than two cards, there is nothing to draw. On a normal turn, the player's only move is to call Cambio. A final turn with nothing to draw is skipped once every owed or received card is settled.
 
 ### Starting a round
 
+- A game can be dealt once every player in the room is connected and ready. The host can deal right away.
+- When every player is connected and ready and the host could deal, the room deals automatically after a 3-second countdown. Anyone un-readying, leaving, disconnecting, or joining cancels it. A host change to the settings or series length restarts it. While a series decision is pending, nothing is dealt.
+- After a game, players can tap **Ready for next game** on the result screen to ready up and return to the room.
 - The host chooses the starting number of cards per player.
 - The starting number must be even, from 2 to 12. Common choices are 4, 6, 8, and 10.
 - Players may have an odd number of cards later in the round as cards are removed or penalties are added.
 - There is no pre-game peek. Every starting card remains unknown when play begins.
-- After dealing, the top card of the shuffled draw pile is flipped to start the discard pile, so the starting discard is random every game. It cannot be matched and its power never activates. The first player may take it from the discard pile.
+- The discard pile starts empty. No card is flipped after dealing.
 
 ### First player
 
@@ -59,15 +63,15 @@ This is the living rules specification for this version of Cambio. Game behavior
 - When a player receives a card transferred by another player, the receiving player chooses where it is placed.
 - A received card may occupy an existing empty position or create a new position at the end of either row.
 - A received card (penalty or transfer) sits face-down beside the player's board until placed. It counts toward their score and cannot be targeted.
-- Owed and received cards change the boards, so they must be settled before the next turn begins. No player may draw, take the discard, or call Cambio while any card is still owed or waiting to be placed. Matching may continue meanwhile.
+- Owed and received cards change the boards, so they must be settled before the next turn begins. No player may draw or call Cambio while any card is still owed or waiting to be placed. Matching may continue meanwhile.
 - The player who owes the card also cannot match again or tap **Done** until they give it.
 
 ### Drawing and replacing
 
-- On a turn, a player may draw the top card from the face-down draw pile.
-- A card drawn from the draw pile may replace one of the player's cards, or it may be immediately discarded.
+- On a turn, a player either draws the top card from the face-down draw pile or calls Cambio.
+- Players can never take a card from the discard pile.
+- A drawn card may replace one of the player's cards, or it may be immediately discarded.
 - The replaced card is placed face-up on the discard pile.
-- A card taken from the discard pile must replace one of the player's cards; it cannot be immediately discarded again.
 
 ### When powers activate
 
@@ -169,7 +173,7 @@ This is the living rules specification for this version of Cambio. Game behavior
   - skip their turns until they reconnect, or
   - remove them from the game.
 - If a disconnected player is holding up the table with an owed or unplaced card, the host may resolve it for them: received cards go into the first empty position (or a new position at the end of the shorter row), and a random card from their board is given to the player they owe.
-- Skipping a disconnected player's turn forfeits it: a card they drew from the deck is discarded face-up with no power, and a card they took from the discard pile goes back.
+- Skipping a disconnected player's turn forfeits it: a card they drew is discarded face-up with no power.
 - A removed player's cards are placed unseen at the bottom of the draw pile. The removed player loses that game and leaves the current series.
 - The host cannot remove the Cambio caller after Cambio is called, or remove a player if fewer than two would remain.
 

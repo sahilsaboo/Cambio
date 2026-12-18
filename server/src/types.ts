@@ -60,6 +60,8 @@ export type StoredRoom = {
   /** Database calls waiting to be delivered, oldest first. */
   outbox: TrackingCall[]
   outboxCounter: number
+  /** Epoch ms when the next game deals automatically because everyone is ready; null when no countdown is running. */
+  autoStartAt: number | null
 }
 
 export type SocketAttachment = {

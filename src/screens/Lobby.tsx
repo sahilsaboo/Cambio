@@ -21,13 +21,14 @@ import {
 import { drawPileAfterDeal, minimumDeckCount, validateGameConfig } from '../../shared/engine/setup'
 import { MAX_BEST_OF, MIN_BEST_OF, winsNeeded } from '../../shared/engine/series'
 import { MAX_DECKS, MAX_PLAYERS, MIN_PLAYERS, type GameConfig } from '../../shared/engine/types'
-import type { RoomEvent, RoomSnapshot } from '../../shared/protocol'
+import { AUTO_START_DELAY_MS, type RoomEvent, type RoomSnapshot } from '../../shared/protocol'
 import { inviteUrl } from '../net/config'
 import { CommandError, useRoom, type CommandInput } from '../net/useRoom'
 import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
 import { Table } from './Table'
 import { belongsInLog, describeEvent, revealKey, slotsTouched, type Reveal } from './tableText'
+import { usePowerMarks } from './usePowerMarks'
 
 const PEEK_REVEAL_MS = 5000
 const MATCH_REVEAL_MS = 2500
@@ -50,6 +51,8 @@ export function Lobby({
   const [message, setMessage] = useState<TableMessage | null>(null)
   const [recentEvents, setRecentEvents] = useState<RoomEvent[]>([])
   const messageCounter = useRef(0)
+  const powerMarks = usePowerMarks()
+  const handlePowerEvents = powerMarks.handleEvents
 
   const showMessage = useCallback((next: Omit<TableMessage, 'id'>) => {
     messageCounter.current += 1
@@ -78,9 +81,10 @@ export function Lobby({
       }
       return next
     })
+    handlePowerEvents(events)
     setRecentEvents((current) => [...current, ...events.filter(belongsInLog)].slice(-40))
     showMessage({ events })
-  }, [showMessage])
+  }, [showMessage, handlePowerEvents])
 
   const { status, statusMessage, playerId, snapshot, send } = useRoom(roomCode, playerName, onEvents)
   const [copied, setCopied] = useState(false)
@@ -152,6 +156,8 @@ export function Lobby({
         snapshot={snapshot}
         playerId={playerId}
         reveals={reveals}
+        powerMarks={powerMarks.marks}
+        powerGlows={powerMarks.glows}
         message={text}
         activity={recentEvents
           .map((event) => describeEvent(event, nameOf, playerId))
@@ -161,6 +167,10 @@ export function Lobby({
         run={runOnTable}
         onLeave={() => onExit(null, false)}
         onDismissResult={() => setDismissedResultFor(snapshot.gameNumber)}
+        onReadyForNext={() => {
+          setDismissedResultFor(snapshot.gameNumber)
+          void run({ type: 'room.set-ready', ready: true })
+        }}
       />
     )
   }
@@ -183,6 +193,11 @@ export function Lobby({
       <section className="room-wrap">
         {status !== 'open' && (
           <div className="connection-banner"><WifiOff size={16} /> {statusMessage ?? 'Reconnecting…'}</div>
+        )}
+
+        {/* Repeated at the top: players returning from a game land above the footer. */}
+        {snapshot.autoStartAt !== null && (
+          <div className="connection-banner deal-banner"><Sparkles size={16} /> <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} /></div>
         )}
 
         <header className="room-header">
@@ -318,7 +333,9 @@ export function Lobby({
           <div className="room-footer">
             <div>
               <ShieldCheck size={18} />
-              <span>{isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}</span>
+              {snapshot.autoStartAt !== null
+                ? <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} />
+                : <span>{isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}</span>}
             </div>
             <div className="room-footer-actions">
               <button
@@ -342,6 +359,20 @@ export function Lobby({
       </section>
     </main>
   )
+}
+
+/**
+ * The server's auto-deal countdown. Keyed by the deal time, so a restarted
+ * countdown remounts. Capped at the full delay in case this device's clock runs behind the server's.
+ */
+function DealCountdown({ at }: { at: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 200)
+    return () => window.clearInterval(timer)
+  }, [])
+  const seconds = Math.min(AUTO_START_DELAY_MS / 1000, Math.ceil((at - now) / 1000))
+  return <span className="deal-countdown" role="status">{seconds > 0 ? `Everyone is ready. Dealing in ${seconds}…` : 'Dealing…'}</span>
 }
 
 /** The first reason the host cannot start yet, or null. Mirrors the server's checks. */

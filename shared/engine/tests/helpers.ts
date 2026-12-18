@@ -21,7 +21,7 @@ export interface ScenarioInput {
   hands: Record<string, string[]>
   /** Top of the draw pile first. Defaults to ten low filler cards. */
   draw?: string[]
-  /** Bottom first; the last entry is the face-up top card. */
+  /** Bottom first; the last entry is the face-up top card. Defaults to empty, as at the start of a game. */
   discard?: string[]
   start?: string
 }
@@ -38,7 +38,7 @@ export function scenario(input: ScenarioInput): GameState {
     input.hands[id].forEach((spec, index) => { state.players[id].slots[index].card = card(spec) })
   }
   state.drawPile = (input.draw ?? ['2C', '3C', '4C', '2D', '3D', '4D', '2H', '3H', '4H', '6C']).map(card)
-  state.discardPile = (input.discard ?? ['AC']).map(card)
+  state.discardPile = (input.discard ?? []).map(card)
   return state
 }
 

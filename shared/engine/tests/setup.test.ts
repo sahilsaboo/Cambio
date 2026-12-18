@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildDecks, createSeededRng, highCardRank, powerOf, shuffle } from '../cards'
-import { chooseStartingPlayer, createGame, highCardDraw, minimumDeckCount, validateGameConfig } from '../setup'
+import { chooseStartingPlayer, createGame, drawPileAfterDeal, highCardDraw, minimumDeckCount, validateGameConfig } from '../setup'
 
 describe('cards', () => {
   it('builds unique cards across multiple decks', () => {
@@ -43,13 +43,24 @@ describe('game config', () => {
   })
 
   it('requires at least 10 cards left to draw after the deal', () => {
-    // 6 × 6 + 1 = 37 dealt, 15 left
+    // 6 × 6 = 36 dealt, 16 left
     expect(validateGameConfig(6, { handSize: 6, deckCount: 1 })).toBeNull()
-    // 6 × 8 + 1 = 49 dealt, 3 left
-    expect(validateGameConfig(6, { handSize: 8, deckCount: 1 })).toMatch(/Only 3 cards/)
+    // 6 × 8 = 48 dealt, 4 left
+    expect(validateGameConfig(6, { handSize: 8, deckCount: 1 })).toMatch(/Only 4 cards/)
     expect(validateGameConfig(6, { handSize: 8, deckCount: 2 })).toBeNull()
     expect(minimumDeckCount(6, 8)).toBe(2)
     expect(minimumDeckCount(2, 4)).toBe(1)
+  })
+
+  it('counts every undealt card as left to draw, with no card flipped', () => {
+    expect(drawPileAfterDeal(2, { handSize: 4, deckCount: 1 })).toBe(44)
+    expect(drawPileAfterDeal(6, { handSize: 12, deckCount: 2 })).toBe(32)
+    for (const [players, handSize, deckCount] of [[2, 4, 1], [3, 6, 1], [6, 12, 2]]) {
+      const playerIds = Array.from({ length: players }, (_, index) => `p${index}`)
+      const config = { handSize, deckCount }
+      const { state } = createGame({ gameId: 'g', playerIds, startingPlayerId: 'p0', config }, createSeededRng(1))
+      expect(state.drawPile).toHaveLength(drawPileAfterDeal(players, config))
+    }
   })
 })
 
@@ -69,8 +80,7 @@ describe('createGame', () => {
       ])
       expect(slots.every((slot) => slot.card)).toBe(true)
     }
-    expect(state.drawPile).toHaveLength(52 - 18 - 1)
-    expect(state.discardPile).toHaveLength(1)
+    expect(state.drawPile).toHaveLength(52 - 18)
     expect(state.round.currentPlayerId).toBe('b')
   })
 
@@ -84,10 +94,11 @@ describe('createGame', () => {
     expect(new Set(ids).size).toBe(52)
   })
 
-  it('flips a random starting discard that cannot be matched', () => {
-    const discards = new Set(Array.from({ length: 12 }, (_, seed) => create(seed).state.discardPile[0].id))
-    expect(discards.size).toBeGreaterThan(1)
-    expect(create(1).state.matchingWindow).toBeNull()
+  it('starts with an empty discard pile and no matching window', () => {
+    const { state, events } = create(1)
+    expect(state.discardPile).toEqual([])
+    expect(state.matchingWindow).toBeNull()
+    expect(events[0]).toEqual({ audience: 'all', type: 'game-started', seatOrder: ['a', 'b', 'c'], startingPlayerId: 'b', handSize: 6, deckCount: 1 })
   })
 
   it('is deterministic for a given seed', () => {

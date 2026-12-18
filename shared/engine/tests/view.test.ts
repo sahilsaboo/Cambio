@@ -16,7 +16,7 @@ function hiddenCardIds(state: GameState, viewerId: string | null): string[] {
     ...state.drawPile.map((card) => card.id),
   ]
   const held = state.turn.held
-  if (held && held.source === 'deck' && state.round.currentPlayerId !== viewerId) ids.push(held.card.id)
+  if (held && state.round.currentPlayerId !== viewerId) ids.push(held.card.id)
   return ids
 }
 
@@ -36,21 +36,16 @@ describe('viewFor', () => {
     expectNoLeaks(state)
     const view = viewFor(state, 'a')
     expect(view.players[0].slots[0]).toEqual({ id: 's0', row: 0, column: 0, hasCard: true })
-    expect(view.drawPileCount).toBe(52 - 24 - 1)
-    expect(view.discardPile).toHaveLength(1)
+    expect(view.drawPileCount).toBe(52 - 24)
+    expect(view.discardPile).toEqual([])
     expect(view.turnStage).toBe('awaiting-draw')
   })
 
   it('shows a card drawn from the deck only to the drawer', () => {
     const { state } = run(scenario({ hands: { a: ['2H', '3H'], b: ['2S', '3S'] }, draw: ['QD'] }), { type: 'draw-deck', actorId: 'a' })
     expect(viewFor(state, 'a').held?.card?.value).toBe('Q')
-    expect(viewFor(state, 'b').held).toEqual({ playerId: 'a', source: 'deck', card: null })
+    expect(viewFor(state, 'b').held).toEqual({ playerId: 'a', card: null })
     expectNoLeaks(state)
-  })
-
-  it('shows a card taken from the discard pile to everyone', () => {
-    const { state } = run(scenario({ hands: { a: ['2H', '3H'], b: ['2S', '3S'] }, discard: ['9C'] }), { type: 'take-discard', actorId: 'a' })
-    expect(viewFor(state, 'b').held?.card?.value).toBe('9')
   })
 
   it('hides pending penalty cards, even from their owner', () => {

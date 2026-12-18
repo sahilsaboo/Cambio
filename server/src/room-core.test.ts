@@ -2,8 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { createSeededRng } from '../../shared/engine/cards'
 import type { PlayerId } from '../../shared/engine/types'
 import type { ClientCommand } from '../../shared/protocol'
-import { parseClientCommand } from '../../shared/protocol'
-import { addPlayer, applyClientCommand, applyConnectionChange, createRoom, snapshotFor, type CoreContext } from './room-core'
+import { AUTO_START_DELAY_MS, parseClientCommand } from '../../shared/protocol'
+import { createSeries } from '../../shared/engine/series'
+import {
+  addPlayer,
+  applyClientCommand,
+  applyConnectionChange,
+  canAutoStart,
+  createRoom,
+  runAutoStart,
+  snapshotFor,
+  type CoreContext,
+} from './room-core'
 import type { StoredPlayer, StoredRoom } from './types'
 
 type StateCommand = Exclude<ClientCommand, { type: 'sync' } | { type: 'heartbeat' }>
@@ -225,6 +235,115 @@ describe('disconnects', () => {
   })
 })
 
+describe('auto-deal', () => {
+  const at = (connected: PlayerId[], now: number): CoreContext => ({ connected: new Set(connected), rng: createSeededRng(11), now })
+  const sendAt = (room: StoredRoom, actorId: PlayerId, command: CommandInput, connected: PlayerId[], now: number) => {
+    counter += 1
+    const result = applyClientCommand(room, actorId, { ...command, commandId: `c${counter}` } as StateCommand, at(connected, now))
+    if (!result.ok) throw new Error(`${command.type} failed: ${result.code} ${result.message}`)
+  }
+  /** A lobby where everyone but the last player has readied up. */
+  function almostReady(ids = ['a', 'b', 'c']): StoredRoom {
+    const room = createRoom('R', player(ids[0]))
+    for (const id of ids.slice(1)) addPlayer(room, player(id))
+    for (const id of ids.slice(0, -1)) sendAt(room, id, { type: 'room.set-ready', ready: true }, ids, 0)
+    return room
+  }
+  const all = ['a', 'b', 'c']
+
+  it('starts a countdown once everyone is connected and ready, and shows it in the snapshot', () => {
+    const room = almostReady()
+    expect(room.autoStartAt).toBeNull()
+    sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 1000)
+    expect(room.autoStartAt).toBe(1000 + AUTO_START_DELAY_MS)
+    expect(snapshotFor(room, 'a', new Set(all)).autoStartAt).toBe(1000 + AUTO_START_DELAY_MS)
+    // Readying again does not push the deal back.
+    sendAt(room, 'a', { type: 'room.set-ready', ready: true }, all, 2000)
+    expect(room.autoStartAt).toBe(1000 + AUTO_START_DELAY_MS)
+  })
+
+  it('cancels when someone un-readies, disconnects, or joins', () => {
+    const room = almostReady()
+    sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 0)
+    sendAt(room, 'b', { type: 'room.set-ready', ready: false }, all, 500)
+    expect(room.autoStartAt).toBeNull()
+
+    sendAt(room, 'b', { type: 'room.set-ready', ready: true }, all, 600)
+    expect(room.autoStartAt).toBe(600 + AUTO_START_DELAY_MS)
+    applyConnectionChange(room, 'b', false, at(['a', 'c'], 700))
+    expect(room.autoStartAt).toBeNull()
+    applyConnectionChange(room, 'b', true, at(all, 800))
+    expect(room.autoStartAt).toBe(800 + AUTO_START_DELAY_MS)
+
+    addPlayer(room, player('d'))
+    expect(room.autoStartAt).toBeNull()
+  })
+
+  it('restarts the countdown when settings, series length, or players change', () => {
+    const room = almostReady()
+    sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 0)
+    sendAt(room, 'a', { type: 'room.update-settings', settings: { handSize: 6, deckCount: 1 } }, all, 1000)
+    expect(room.autoStartAt).toBe(1000 + AUTO_START_DELAY_MS)
+    sendAt(room, 'a', { type: 'series.set-best-of', bestOf: 5 }, all, 2000)
+    expect(room.autoStartAt).toBe(2000 + AUTO_START_DELAY_MS)
+    sendAt(room, 'c', { type: 'room.leave' }, all, 2500)
+    expect(room.autoStartAt).toBe(2500 + AUTO_START_DELAY_MS)
+  })
+
+  it('only counts down when the host’s start would succeed', () => {
+    const solo = createRoom('R', player('a'))
+    sendAt(solo, 'a', { type: 'room.set-ready', ready: true }, ['a'], 0)
+    expect(solo.autoStartAt).toBeNull()
+
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f']
+    const crowded = almostReady(ids)
+    sendAt(crowded, 'a', { type: 'room.update-settings', settings: { handSize: 8, deckCount: 1 } }, ids, 0)
+    sendAt(crowded, 'f', { type: 'room.set-ready', ready: true }, ids, 0)
+    expect(canAutoStart(crowded, new Set(ids))).toBe(false)
+    expect(crowded.autoStartAt).toBeNull()
+
+    const pending = almostReady()
+    pending.series = { ...createSeries(1, all, 3), status: 'extension-pending', leaderIds: ['a'] }
+    sendAt(pending, 'c', { type: 'room.set-ready', ready: true }, all, 0)
+    expect(pending.autoStartAt).toBeNull()
+  })
+
+  it('deals exactly once when the countdown is due', () => {
+    const room = almostReady()
+    sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 0)
+    expect(runAutoStart(room, at(all, AUTO_START_DELAY_MS - 1))).toBeNull()
+    expect(room.phase).toBe('lobby')
+
+    const result = runAutoStart(room, at(all, AUTO_START_DELAY_MS))
+    expect(result).toMatchObject({ ok: true })
+    expect(room.phase).toBe('playing')
+    expect(room.gameNumber).toBe(1)
+    expect(room.autoStartAt).toBeNull()
+    // A second (stale or duplicate) alarm finds nothing to do.
+    expect(runAutoStart(room, at(all, AUTO_START_DELAY_MS + 10))).toBeNull()
+    expect(room.gameNumber).toBe(1)
+  })
+
+  it('lets the host deal manually, after which the countdown does nothing', () => {
+    const room = almostReady()
+    sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 0)
+    sendAt(room, 'a', { type: 'room.start-game' }, all, 1000)
+    expect(room.gameNumber).toBe(1)
+    expect(room.autoStartAt).toBeNull()
+    expect(runAutoStart(room, at(all, AUTO_START_DELAY_MS))).toBeNull()
+    expect(room.gameNumber).toBe(1)
+  })
+
+  it('re-checks the start rules when the countdown fires', () => {
+    const room = almostReady()
+    sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 0)
+    // Someone dropped without the change reaching the room rules yet.
+    expect(runAutoStart(room, at(['a', 'b'], AUTO_START_DELAY_MS))).toMatchObject({ ok: false, code: 'PLAYERS_NOT_READY' })
+    expect(room.phase).toBe('lobby')
+    expect(room.autoStartAt).toBeNull()
+  })
+})
+
 describe('room codes', () => {
   it('generates four consonants and normalizes typed codes', async () => {
     const { createRoomCode, normalizeRoomCode } = await import('./utils')
@@ -250,6 +369,8 @@ describe('protocol parsing', () => {
     expect(parseClientCommand('not json')).toBeNull()
     expect(parseClientCommand(JSON.stringify({ type: 'game.action', commandId: 'x', action: { type: 'swap-held' } }))).toBeNull()
     expect(parseClientCommand(JSON.stringify({ type: 'game.action', commandId: 'x', action: { type: 'hack' } }))).toBeNull()
+    // Taking the discard is not a move in these house rules.
+    expect(parseClientCommand(JSON.stringify({ type: 'game.action', commandId: 'x', action: { type: 'take-discard' } }))).toBeNull()
     expect(parseClientCommand(JSON.stringify({ type: 'host.decide', commandId: 'x', decision: 'win', playerId: 'a' }))).toBeNull()
   })
 })

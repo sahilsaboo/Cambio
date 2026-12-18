@@ -104,7 +104,11 @@ describe('Kings', () => {
     expect(viewFor(looked.state, 'b').power?.revealed).toBeNull()
     expect(viewFor(looked.state, 'b').power?.selection).toHaveLength(2)
 
-    const swapped = run(looked.state, { type: 'king-decide', actorId: 'a', swap: true }).state
+    const decided = run(looked.state, { type: 'king-decide', actorId: 'a', swap: true })
+    expect(decided.events.find((event) => event.type === 'king-resolved')).toMatchObject({
+      audience: 'all', swapped: true, first: { playerId: 'a', slotId: 's0' }, second: { playerId: 'b', slotId: 's1' },
+    })
+    const swapped = decided.state
     expect(slotCard(swapped, 'a', 's0')).toBe('2♠')
     expect(slotCard(swapped, 'b', 's1')).toBe('A♥')
 

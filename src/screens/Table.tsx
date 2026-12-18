@@ -3,12 +3,14 @@ import { Check, CircleHelp, Trophy, WifiOff, X } from 'lucide-react'
 import type { Card } from '../../shared/engine/cards'
 import type { CardRef, PlayerId } from '../../shared/engine/types'
 import type { GameView, PlayerView, SlotView } from '../../shared/engine/view'
-import type { HostDecision, PlayerAction, RoomSnapshot } from '../../shared/protocol'
+import type { HostDecision, PlayerAction, RoomSnapshot, SeriesView } from '../../shared/protocol'
 import type { CommandInput } from '../net/useRoom'
+import { useTurnAlert } from '../net/useTurnAlert'
 import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
 import { PlayingCard } from '../ui/PlayingCard'
 import { cardName, opponentsInOrder, promptFor, revealKey, seatPositions, type Reveal, type SeatPosition } from './tableText'
+import { markText, type PowerMark } from './usePowerMarks'
 
 type Selection = { key: string; refs: CardRef[] }
 
@@ -19,17 +21,24 @@ export function Table({
   snapshot,
   playerId,
   reveals,
+  powerMarks,
+  powerGlows,
   message,
   activity,
   connectionProblem,
   run,
   onLeave,
   onDismissResult,
+  onReadyForNext,
 }: {
   snapshot: RoomSnapshot
   playerId: PlayerId
   /** Cards briefly face-up for this player: private peeks and public match attempts. */
   reveals: Record<string, Reveal>
+  /** Lasting notes on positions another player's power touched (shown on your own board). */
+  powerMarks: Record<string, PowerMark>
+  /** Positions a power just targeted; they glow briefly for everyone. */
+  powerGlows: Record<string, number>
   /** Latest table event or error, shown in place of the prompt for a few seconds. */
   message: string | null
   /** Most recent table events, oldest first. */
@@ -38,6 +47,8 @@ export function Table({
   run: (command: CommandInput) => void
   onLeave: () => void
   onDismissResult: () => void
+  /** Readies up for the next game and returns to the room. */
+  onReadyForNext: () => void
 }) {
   const view = snapshot.game as GameView
   const [rulesOpen, setRulesOpen] = useState(false)
@@ -61,6 +72,8 @@ export function Table({
   const frozen = view.callerId === playerId && view.phase !== 'playing'
   const canMatch = Boolean(view.matchingWindow) && seated && !frozen && !me?.done && !owesGive && !mustPlace && view.phase !== 'ended'
   const isProtected = (id: PlayerId) => view.players.find((player) => player.id === id)?.protected ?? false
+  // Owed and unplaced cards block the whole table, so they alert like a turn.
+  useTurnAlert(seated && view.phase !== 'ended' && (myTurn || Boolean(owesGive) || mustPlace))
 
   // A queen / black-king selection only applies to the power that is active right now.
   const selectionKey = power ? `${view.gameId}:${view.turnNumber}:${power.type}` : ''
@@ -145,6 +158,7 @@ export function Table({
   const held = view.held
   const offline = view.seatOrder.filter((id) => id !== playerId && !connected(id))
   const isHost = snapshot.hostPlayerId === playerId
+  const score = seriesScore(snapshot.series, playerId, nameOf)
 
   return (
     <main className="game-shell">
@@ -154,6 +168,12 @@ export function Table({
           <span className="pulse-dot" />
           <b>Game {snapshot.gameNumber}</b>
           <small>{snapshot.series ? `Best of ${snapshot.series.bestOf} · ` : ''}{view.phase === 'final-turns' ? `Final turns · ${view.finalTurnsRemaining.length} left` : view.phase === 'done-window' ? 'Last matches' : view.phase === 'ended' ? 'Game over' : `Turn ${view.turnNumber}`}</small>
+          {score && (
+            <small className="series-score" aria-label={`Series score: ${score.full}`}>
+              <span className="series-score-full">{score.full}</span>
+              <span className="series-score-short">{score.short}</span>
+            </small>
+          )}
         </div>
         <div className="game-nav-actions">
           <button onClick={() => setRulesOpen(true)}><CircleHelp size={18} /> Rules</button>
@@ -175,6 +195,7 @@ export function Table({
               view={view}
               online={connected(id)}
               isSelected={(ref) => isSelected(ref) || isArmed(ref)}
+              isGlowing={(ref) => revealKey(ref) in powerGlows}
               faceAt={faceAt}
               cardAction={cardAction}
             />
@@ -207,15 +228,11 @@ export function Table({
                     key={card.id}
                     style={{ '--discard-x': `${position.x}px`, '--discard-y': `${position.y}px`, '--discard-rotation': `${position.rotation}deg`, '--discard-layer': index } as CSSProperties}
                   >
-                    <PlayingCard
-                      card={card}
-                      onClick={isTop && canStartTurn && seated && me!.cardCount > 0 ? () => act({ type: 'take-discard' }) : undefined}
-                      label={isTop ? `Take top discard, ${cardName(card)}` : `Earlier discard, ${cardName(card)}`}
-                    />
+                    <PlayingCard card={card} label={isTop ? `Top discard, ${cardName(card)}` : `Earlier discard, ${cardName(card)}`} />
                   </span>
                 )
               })}
-              {visibleDiscards.length === 0 && <span className="discard-empty-copy">In hand</span>}
+              {visibleDiscards.length === 0 && <span className="discard-empty-copy">Empty</span>}
             </div>
             <small className="previous-discard" aria-live="polite">
               {previousDiscard ? <>Previous <b>{cardName(previousDiscard)}</b></> : 'No previous card yet'}
@@ -227,10 +244,10 @@ export function Table({
               <PlayingCard
                 card={held.card ?? undefined}
                 hidden={!held.card}
-                onClick={held.playerId === playerId && held.source === 'deck' ? () => act({ type: 'discard-held' }) : undefined}
+                onClick={held.playerId === playerId ? () => act({ type: 'discard-held' }) : undefined}
                 label={held.playerId === playerId ? 'Discard drawn card' : 'Card being decided'}
               />
-              <small>{held.playerId !== playerId ? 'Deciding…' : held.source === 'discard' ? 'Must swap' : 'Tap to discard'}</small>
+              <small>{held.playerId !== playerId ? 'Deciding…' : 'Tap to discard'}</small>
             </div>
           )}
         </div>
@@ -309,7 +326,14 @@ export function Table({
                 const face = faceAt(playerId, slot)
                 const onClick = cardAction(playerId, slot)
                 return (
-                  <span className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'}`} key={slot.id} style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}>
+                  <span
+                    className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${revealKey(ref) in powerGlows ? 'card-slot--targeted' : ''}`}
+                    key={slot.id}
+                    style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}
+                  >
+                    {slot.hasCard && powerMarks[revealKey(ref)] && (
+                      <span className="card-mark">{markText(powerMarks[revealKey(ref)], nameOf)}</span>
+                    )}
                     {slot.hasCard && (
                       <PlayingCard
                         hidden={!face}
@@ -337,7 +361,7 @@ export function Table({
       </section>
 
       {view.phase === 'ended' && view.result && (
-        <ResultDialog view={view} series={snapshot.series} playerId={playerId} nameOf={nameOf} onClose={onDismissResult} />
+        <ResultDialog view={view} series={snapshot.series} playerId={playerId} isHost={isHost} nameOf={nameOf} onClose={onDismissResult} onReady={onReadyForNext} />
       )}
 
       {rulesOpen && (
@@ -362,6 +386,20 @@ export function Table({
   )
 }
 
+/**
+ * Series wins for the nav once a game of the series is done, highest first.
+ * Wide screens list everyone; phones show you and your closest rival.
+ */
+function seriesScore(series: SeriesView | null, playerId: PlayerId, nameOf: (id: PlayerId) => string): { full: string; short: string } | null {
+  if (!series || series.gamesPlayed === 0) return null
+  const ranked = [...series.standings].sort((a, b) => b.wins - a.wins)
+  const label = (standing: SeriesView['standings'][number]) => `${standing.playerId === playerId ? 'You' : nameOf(standing.playerId)} ${standing.wins}`
+  const mine = ranked.find((standing) => standing.playerId === playerId)
+  const rival = ranked.find((standing) => standing.playerId !== playerId)
+  const pair = [mine, rival].filter((standing) => standing !== undefined).sort((a, b) => b.wins - a.wins)
+  return { full: ranked.map(label).join(' · '), short: pair.map(label).join(' · ') }
+}
+
 function waitingNames(view: GameView, nameOf: (id: PlayerId) => string): string {
   const waiting = view.players.filter((player) => !player.done && player.id !== view.callerId).map((player) => nameOf(player.id))
   return waiting.length ? waiting.join(', ') : 'nobody'
@@ -375,6 +413,7 @@ function Seat({
   view,
   online,
   isSelected,
+  isGlowing,
   faceAt,
   cardAction,
 }: {
@@ -385,6 +424,7 @@ function Seat({
   view: GameView
   online: boolean
   isSelected: (ref: CardRef) => boolean
+  isGlowing: (ref: CardRef) => boolean
   faceAt: (owner: PlayerId, slot: SlotView) => Card | null
   cardAction: (owner: PlayerId, slot: SlotView) => (() => void) | undefined
 }) {
@@ -407,7 +447,11 @@ function Seat({
           const ref = { playerId: player.id, slotId: slot.id }
           const face = faceAt(player.id, slot)
           return (
-            <span className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'}`} key={slot.id} style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}>
+            <span
+              className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${isGlowing(ref) ? 'card-slot--targeted' : ''}`}
+              key={slot.id}
+              style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}
+            >
               {slot.hasCard && (
                 <PlayingCard
                   card={face ?? undefined}
@@ -520,20 +564,21 @@ function ResultDialog({
   view,
   series,
   playerId,
+  isHost,
   nameOf,
   onClose,
+  onReady,
 }: {
   view: GameView
   series: RoomSnapshot['series']
   playerId: PlayerId
+  isHost: boolean
   nameOf: (id: PlayerId) => string
   onClose: () => void
+  onReady: () => void
 }) {
-  const who = (id: PlayerId) => (id === playerId ? 'You' : nameOf(id))
-  const seriesLine = !series ? null
-    : series.status === 'extension-pending' ? `${who(series.leaderIds[0])} reached ${series.targetWins} win${series.targetWins > 1 ? 's' : ''}: series ${series.number} is decided unless everyone agrees to extend.`
-      : series.status === 'tiebreak' ? `Series tiebreak: ${series.leaderIds.map(who).join(' and ')} are tied at the target.`
-        : `Series ${series.number} (first to ${series.targetWins}): ${[...series.standings].sort((a, b) => b.wins - a.wins).map((standing) => `${who(standing.playerId)} ${standing.wins}`).join(' · ')}`
+  // No game can start until the host extends or ends a series that reached its target.
+  const needsDecision = series?.status === 'extension-pending'
   const result = view.result!
   const { score } = result
   const winners = score.winnerIds
@@ -560,9 +605,46 @@ function ResultDialog({
             </div>
           ))}
         </div>
-        {seriesLine && <p className="result-series">{seriesLine}</p>}
-        <button className="button button--green" onClick={onClose}>Back to room</button>
+        {series && <SeriesStandings series={series} playerId={playerId} nameOf={nameOf} />}
+        {needsDecision && (
+          <p className="result-note">
+            {isHost ? 'Extend or end the series in the room before the next game.' : 'The host extends or ends the series in the room before the next game.'}
+          </p>
+        )}
+        <div className="result-actions">
+          {!needsDecision && <button className="button button--green" onClick={onReady}>Ready for next game</button>}
+          <button className={`button ${needsDecision ? 'button--green' : 'button--ghost'}`} onClick={onClose}>Back to room</button>
+        </div>
       </section>
     </div>
+  )
+}
+
+/** Series wins for every current player, the target, and where the series stands. */
+function SeriesStandings({ series, playerId, nameOf }: { series: SeriesView; playerId: PlayerId; nameOf: (id: PlayerId) => string }) {
+  const who = (id: PlayerId) => (id === playerId ? 'You' : nameOf(id))
+  const status = series.status === 'complete' ? `${who(series.winnerId!)} won the series`
+    : series.status === 'extension-pending' ? 'Target reached'
+      : series.status === 'tiebreak' ? 'Tiebreak'
+        : `${series.gamesPlayed} game${series.gamesPlayed === 1 ? '' : 's'} played`
+  const tag = (id: PlayerId) => series.status === 'complete' ? (id === series.winnerId ? ' · series winner' : '')
+    : !series.leaderIds.includes(id) ? ''
+      : series.status === 'tiebreak' ? ' · tiebreak' : series.status === 'extension-pending' ? ' · target reached' : ''
+  const highlighted = (id: PlayerId) => series.status === 'complete' ? id === series.winnerId : series.status !== 'active' && series.leaderIds.includes(id)
+  return (
+    <>
+      <div className="result-series">
+        <b>Series {series.number} · first to {series.targetWins}</b>
+        <span>{status}</span>
+      </div>
+      <div className="score-list score-list--compact" aria-label="Series standings">
+        {[...series.standings].sort((a, b) => b.wins - a.wins).map((standing) => (
+          <div className={highlighted(standing.playerId) ? 'winner' : ''} key={standing.playerId}>
+            <span>{who(standing.playerId)}{tag(standing.playerId)}</span>
+            <b>{standing.wins}</b>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }

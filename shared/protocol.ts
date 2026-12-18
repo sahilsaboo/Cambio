@@ -45,7 +45,12 @@ export interface RoomSnapshot {
   names: Record<PlayerId, string>
   /** Result saving: off when the server has no database configured. */
   tracking: { enabled: boolean; pendingWrites: number }
+  /** Server epoch ms when the next game deals automatically (everyone is ready); null when no countdown is running. */
+  autoStartAt: number | null
 }
+
+/** How long a room waits once everyone is ready before dealing on its own. */
+export const AUTO_START_DELAY_MS = 3000
 
 export interface SeriesView {
   number: number
@@ -63,7 +68,6 @@ export interface SeriesView {
 /** Actions a seated player may take. The server fills in the actor from the socket. */
 export type PlayerAction =
   | { type: 'draw-deck' }
-  | { type: 'take-discard' }
   | { type: 'swap-held'; slotId: string }
   | { type: 'discard-held' }
   | { type: 'call-cambio' }
@@ -148,7 +152,6 @@ export function parsePlayerAction(value: unknown): PlayerAction | null {
   if (!isObject(value) || typeof value.type !== 'string') return null
   switch (value.type) {
     case 'draw-deck':
-    case 'take-discard':
     case 'discard-held':
     case 'call-cambio':
     case 'skip-power':

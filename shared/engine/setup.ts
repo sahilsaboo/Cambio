@@ -37,9 +37,9 @@ export function validateGameConfig(playerCount: number, config: GameConfig): str
   return null
 }
 
-/** Cards left in the draw pile after dealing every hand and flipping the first discard. */
+/** Cards left in the draw pile after dealing every hand. */
 export function drawPileAfterDeal(playerCount: number, config: GameConfig): number {
-  return config.deckCount * DECK_SIZE - playerCount * config.handSize - 1
+  return config.deckCount * DECK_SIZE - playerCount * config.handSize
 }
 
 /** Smallest deck count that lets this player count and hand size start, or null if none can. */
@@ -108,7 +108,7 @@ export interface CreateGameInput {
   config: GameConfig
 }
 
-/** Shuffles, deals two-row hands, and flips a random starting discard (not matchable). */
+/** Shuffles and deals two-row hands. The discard pile starts empty. */
 export function createGame(input: CreateGameInput, rng: Rng): { state: GameState; events: GameEvent[] } {
   const { gameId, playerIds, startingPlayerId, config } = input
   if (new Set(playerIds).size !== playerIds.length) throw new Error('Player IDs must be unique.')
@@ -132,7 +132,6 @@ export function createGame(input: CreateGameInput, rng: Rng): { state: GameState
   for (let index = 0; index < config.handSize; index += 1) {
     for (const id of playerIds) players[id].slots[index].card = deck.shift() as Card
   }
-  const startingDiscard = deck.shift() as Card
 
   const state: GameState = {
     schemaVersion: 1,
@@ -141,7 +140,7 @@ export function createGame(input: CreateGameInput, rng: Rng): { state: GameState
     seatOrder: [...playerIds],
     players,
     drawPile: deck,
-    discardPile: [startingDiscard],
+    discardPile: [],
     round: createRoundState({
       roundId: gameId,
       playerIds,
@@ -168,7 +167,6 @@ export function createGame(input: CreateGameInput, rng: Rng): { state: GameState
         startingPlayerId,
         handSize: config.handSize,
         deckCount: config.deckCount,
-        startingDiscard,
       },
       { audience: 'all', type: 'turn-started', playerId: startingPlayerId, turnNumber: 1 },
     ],
