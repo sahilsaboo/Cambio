@@ -213,10 +213,9 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
     noor: initialHand(handSize, 'noor', 2),
     jamie: initialHand(handSize, 'jamie', 3),
   }))
-  const [discardPile, setDiscardPile] = useState<CardData[]>([{ value: '9', suit: '♦' }])
+  const [discardPile, setDiscardPile] = useState<CardData[]>([])
   const [drawIndex, setDrawIndex] = useState(0)
   const [drawn, setDrawn] = useState<CardData | null>(null)
-  const [drawnFromDiscard, setDrawnFromDiscard] = useState(false)
   const [turn, setTurn] = useState(0)
   const [toast, setToast] = useState('Your turn — draw a card')
   const [menu, setMenu] = useState(false)
@@ -238,16 +237,12 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
     setDiscardPile((current) => [...current, card])
   }
 
-  const draw = (fromDiscard = false) => {
+  const draw = () => {
     if (drawn || powerMode || matchFlow || cambioCalled) return
-    if (fromDiscard && !discard) return
     setMatchWindow(null)
-    const next = fromDiscard ? discard : drawCards[drawIndex % drawCards.length]
-    setDrawn(next)
-    setDrawnFromDiscard(fromDiscard)
-    if (fromDiscard) setDiscardPile((current) => current.slice(0, -1))
-    if (!fromDiscard) setDrawIndex((value) => value + 1)
-    setToast(fromDiscard ? 'Choose one of your cards to replace' : 'Swap this card, or discard it to use its power')
+    setDrawn(drawCards[drawIndex % drawCards.length])
+    setDrawIndex((value) => value + 1)
+    setToast('Swap this card, or discard it to use its power')
   }
 
   const finishTurn = (message: string) => {
@@ -275,7 +270,6 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
     addToDiscardPile(oldCard)
     openMatchWindow(oldCard)
     setDrawn(null)
-    setDrawnFromDiscard(false)
     finishTurn('Swapped! The table is taking its turns…')
   }
 
@@ -432,15 +426,10 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
 
   const discardDrawn = () => {
     if (!drawn) return
-    if (drawnFromDiscard) {
-      setToast('A card taken from the discard pile must replace one of your cards')
-      return
-    }
     const discarded = drawn
     addToDiscardPile(discarded)
     openMatchWindow(discarded)
     setDrawn(null)
-    setDrawnFromDiscard(false)
 
     if (discarded.value === 'J') {
       setSkippedPlayer('mia')
@@ -533,7 +522,7 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
             <span>DRAW PILE</span>
             <div className="deck-stack">
               <span /><span />
-              <PlayingCard hidden onClick={() => draw(false)} label="Draw from deck" />
+              <PlayingCard hidden onClick={draw} label="Draw from deck" />
               <b>{42 - drawIndex}</b>
             </div>
           </div>
@@ -568,13 +557,12 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
                   >
                     <PlayingCard
                       card={card}
-                      onClick={isTop ? () => draw(true) : undefined}
-                      label={isTop ? `Take top discard, ${card.value} of ${card.suit}` : `Earlier discard, ${card.value} of ${card.suit}`}
+                      label={isTop ? `Top discard, ${card.value} of ${card.suit}` : `Earlier discard, ${card.value} of ${card.suit}`}
                     />
                   </span>
                 )
               })}
-              {visibleDiscards.length === 0 && <span className="discard-empty-copy">In hand</span>}
+              {visibleDiscards.length === 0 && <span className="discard-empty-copy">Empty</span>}
             </div>
             <small className="previous-discard" aria-live="polite">
               {previousDiscard ? <>Previous <b>{previousDiscard.value}{previousDiscard.suit}</b></> : 'No previous card yet'}
@@ -584,7 +572,7 @@ function Game({ handSize, onExit, onStats }: { handSize: number; onExit: () => v
             <div className="drawn-card">
               <span>YOUR DRAW</span>
               <PlayingCard card={drawn} onClick={discardDrawn} label="Discard drawn card" />
-              <small>{drawnFromDiscard ? 'Must swap' : 'Tap to discard'}</small>
+              <small>Tap to discard</small>
             </div>
           )}
         </div>
