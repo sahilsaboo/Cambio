@@ -33,6 +33,16 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 
 The browser experience remains a local prototype while the new authoritative transport and persistence packages are connected to it. The stats screen still displays sample data until a Supabase project is configured.
 
+## Interface requirements
+
+- The table layout adapts to the number of seated players (2 to 6). Optimize for 2 to 4 players, the most common case; 5 and 6 must work but may use a more compact layout.
+- Proposed seating, with the local player always at the bottom:
+  - 2 players: one opponent across the top.
+  - 3 players: two opponents across the top, left and right.
+  - 4 players: opponents left, top, and right.
+  - 5 to 6 players: opponents in an arc across the top and sides with smaller cards.
+- Nothing on the table is fixed demo data in production: player names, hands, the starting discard, and the draw pile all come from the server.
+
 ## Recommended production architecture
 
 - **Client:** this React/Vite app, deployed on Vercel at `cambio.sahilsaboo.com`
@@ -56,13 +66,9 @@ The browser should never be trusted to shuffle, deal, validate a move, or calcul
 - A zero-card player automatically calls Cambio when their next turn begins.
 - Each round is one game. Best-of-X series can be changed between games and extended by unanimous agreement.
 
-## Rules still to confirm
+## Rules status
 
-Before implementing the authoritative engine, document the group’s exact choices for:
-
-1. Deck composition and when multiple decks are used for larger games or hands
-2. Maximum players and whether spectators are allowed
-3. Disconnect, inactivity, and turn-timer behavior
+All rules are confirmed as of 2026-12-17, including deck count, player limits, first player, and disconnect handling. See [RULES.md](./RULES.md) for the full specification.
 
 ## Realtime server
 
