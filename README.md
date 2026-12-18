@@ -1,0 +1,73 @@
+# Cambio
+
+A responsive interface and authoritative multiplayer foundation for playing synchronous Cambio with friends.
+
+The current game rules and unresolved decisions are maintained in [RULES.md](./RULES.md).
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+The production bundle is created with `npm run build`.
+
+To show live rivalry records instead of preview data, copy `.env.example` to `.env.local` and add the public Supabase project URL and anon key after applying the migrations. The service-role key belongs only on the realtime server.
+
+## Included in the prototype
+
+- Private room flow with a shareable invite code
+- Configurable even starting hand size (2–12, with 4/6/8/10 shortcuts)
+- Pre-game peek disabled as a room rule
+- Responsive interactive game table with stable two-row card positions
+- Draw-from-deck, take-discard, swap, discard, and call-Cambio interactions
+- J skip, Q blind-swap, black-K look-and-swap, and red-K scoring rules
+- Private 7/8 self-peeks and 9/10 opponent peeks
+- Matching windows with own-card removal, opponent-card transfers, incorrect-match penalties, and player-chosen placement
+- Layered three-card discard pile with the previous rank and suit always visible
+- Shared round/Cambio state machine and complete scoring/series rules
+- Cloudflare Durable Object room transport under `server/`
+- Supabase game, match, and rivalry tracking under `supabase/`
+- Personal and head-to-head win history interface
+
+The browser experience remains a local prototype while the new authoritative transport and persistence packages are connected to it. The stats screen still displays sample data until a Supabase project is configured.
+
+## Recommended production architecture
+
+- **Client:** this React/Vite app, deployed on Vercel at `cambio.sahilsaboo.com`
+- **Realtime game server:** the Cloudflare Worker and SQLite-backed Durable Object in `server/`
+- **Persistence:** the Supabase migrations in `supabase/`, using normalized display names rather than accounts
+- **Reconnects:** event sequence numbers and a complete room snapshot on reconnect
+
+The browser should never be trusted to shuffle, deal, validate a move, or calculate the final score in the production version.
+
+## Confirmed house rules
+
+- Powers activate only when the drawn card itself is immediately discarded, never when a replacement reveals a power card.
+- Jack skips the next player.
+- Queen optionally swaps two face-down cards belonging to two different players without revealing them.
+- A black King privately reveals two cards belonging to different players, then optionally swaps them.
+- Red Kings have no power and score −1.
+- 7/8 privately reveals one of the acting player's cards; 9/10 privately reveals one opponent card.
+- A failed attempt to match an opponent's card returns that card to its original position and gives the attempting player one new face-down penalty card.
+- The receiving player chooses the fixed slot where a transferred or penalty card is placed.
+- Cambio is called only at the start of a turn; all other players receive one final turn and the caller is protected.
+- A zero-card player automatically calls Cambio when their next turn begins.
+- Each round is one game. Best-of-X series can be changed between games and extended by unanimous agreement.
+
+## Rules still to confirm
+
+Before implementing the authoritative engine, document the group’s exact choices for:
+
+1. Deck composition and when multiple decks are used for larger games or hands
+2. Maximum players and whether spectators are allowed
+3. Disconnect, inactivity, and turn-timer behavior
+
+## Realtime server
+
+See [`server/README.md`](./server/README.md) for local Cloudflare development, protocol details, and deployment.
+
+## Tracking database
+
+See [`supabase/README.md`](./supabase/README.md) for migrations, permissions, server-side writes, and browser rivalry queries.
