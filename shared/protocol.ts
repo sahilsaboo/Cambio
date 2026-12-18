@@ -9,6 +9,7 @@
 import type { CardRef, GameConfig, GameEvent, GameResult, Placement, PlayerId } from './engine/types'
 import type { GameView } from './engine/view'
 import type { HighCardDraw } from './engine/setup'
+import type { SeriesStatus } from './engine/series'
 
 export type RoomPhase = 'lobby' | 'playing' | 'round-ended'
 
@@ -37,6 +38,26 @@ export interface RoomSnapshot {
   /** Shown before game 1 to explain who goes first. */
   firstPlayerDraw: HighCardDraw | null
   previousWinnerIds: PlayerId[]
+  /** Best-of length the next new series will use. */
+  bestOf: number
+  series: SeriesView | null
+  /** Names for every player seen in the room, including those who left. */
+  names: Record<PlayerId, string>
+  /** Result saving: off when the server has no database configured. */
+  tracking: { enabled: boolean; pendingWrites: number }
+}
+
+export interface SeriesView {
+  number: number
+  bestOf: number
+  targetWins: number
+  status: SeriesStatus
+  gamesPlayed: number
+  /** Current players, in seat order. */
+  standings: Array<{ playerId: PlayerId; wins: number }>
+  leaderIds: PlayerId[]
+  extension: { proposedBestOf: number | null; votes: Record<PlayerId, boolean> } | null
+  winnerId: PlayerId | null
 }
 
 /** Actions a seated player may take. The server fills in the actor from the socket. */
@@ -70,6 +91,13 @@ export type ClientCommand =
   | { type: 'room.leave'; commandId: string }
   /** Host removes another player between games. */
   | { type: 'room.remove-player'; commandId: string; playerId: PlayerId }
+  /** Host sets the best-of length between games. */
+  | { type: 'series.set-best-of'; commandId: string; bestOf: number }
+  /** Host proposes a longer series once someone reaches the target. */
+  | { type: 'series.propose-extension'; commandId: string; bestOf: number }
+  /** Host ends the series at the target instead of extending. */
+  | { type: 'series.end'; commandId: string }
+  | { type: 'series.vote'; commandId: string; accept: boolean }
   | { type: 'game.action'; commandId: string; action: PlayerAction }
   | { type: 'host.decide'; commandId: string; decision: HostDecision; playerId: PlayerId }
 
@@ -82,6 +110,7 @@ export type LobbyEvent =
   | { type: 'player-connection'; playerId: PlayerId; connected: boolean }
   | { type: 'host-decision'; decision: HostDecision; playerId: PlayerId }
   | { type: 'game-scored'; result: GameResult }
+  | { type: 'series-update'; change: 'started' | 'best-of' | 'target-reached' | 'tiebreak' | 'proposed' | 'vote' | 'extended' | 'complete'; playerId?: PlayerId }
 
 export type RoomEvent = GameEvent | (LobbyEvent & { audience: 'all' })
 
@@ -183,6 +212,13 @@ export function parseClientCommand(input: string): ClientCommand | null {
       return { type: value.type, commandId }
     case 'room.remove-player':
       return isId(value.playerId) ? { type: 'room.remove-player', commandId, playerId: value.playerId } : null
+    case 'series.set-best-of':
+    case 'series.propose-extension':
+      return Number.isInteger(value.bestOf) ? { type: value.type, commandId, bestOf: value.bestOf as number } : null
+    case 'series.end':
+      return { type: 'series.end', commandId }
+    case 'series.vote':
+      return typeof value.accept === 'boolean' ? { type: 'series.vote', commandId, accept: value.accept } : null
     case 'room.set-ready':
       return typeof value.ready === 'boolean' ? { type: 'room.set-ready', commandId, ready: value.ready } : null
     case 'room.update-settings': {

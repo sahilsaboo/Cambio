@@ -493,7 +493,7 @@ function finalizeIfDone(ctx: Context): void {
     return [id, [...player.slots.flatMap((slot) => (slot.card ? [slot.card] : [])), ...player.pendingCards]]
   })) as Record<PlayerId, Card[]>
   const score = scoreRound(callerId, state.seatOrder.map((id) => ({ playerId: id, cards: hands[id] })))
-  state.result = { score, hands, removedPlayerIds: [...state.removedPlayerIds] }
+  state.result = { score, hands, removedPlayerIds: [...state.removedPlayerIds], removedHands: structuredClone(state.removedHands) }
   ctx.emit({ type: 'round-scored', result: state.result })
 }
 
@@ -560,6 +560,7 @@ function removePlayer(ctx: Context, playerId: PlayerId): Failure {
   }
 
   const returned: Card[] = [...player.slots.flatMap((slot) => (slot.card ? [slot.card] : [])), ...player.pendingCards]
+  state.removedHands[playerId] = [...returned]
   if (wasCurrent && state.turn.held) {
     if (state.turn.held.source === 'discard') state.discardPile.push(state.turn.held.card)
     else returned.push(state.turn.held.card)

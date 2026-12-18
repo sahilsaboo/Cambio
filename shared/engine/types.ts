@@ -76,6 +76,8 @@ export interface GameResult {
   hands: Record<PlayerId, Card[]>
   /** Removed players lose the game and are not in `score`. */
   removedPlayerIds: PlayerId[]
+  /** Each removed player's hand when they were removed, for recording their loss. */
+  removedHands: Record<PlayerId, Card[]>
 }
 
 export interface GameState {
@@ -97,6 +99,7 @@ export interface GameState {
   nextWindowId: number
   pendingGives: PendingGive[]
   removedPlayerIds: PlayerId[]
+  removedHands: Record<PlayerId, Card[]>
   result: GameResult | null
   /** Increments on every accepted command. */
   revision: number

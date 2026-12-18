@@ -18,10 +18,11 @@ import {
 } from 'lucide-react'
 import { fetchRivalrySummary } from './data/rivalry'
 import { roomCodeFromPath } from './net/config'
-import { savedSession } from './net/session'
+import { savedName, savedSession } from './net/session'
 import { EntryDialog, type EntryMode } from './screens/EntryDialog'
 import { Lobby } from './screens/Lobby'
 import { Avatar, Logo } from './ui/common'
+import { PlayingCard } from './ui/PlayingCard'
 import { scoreRound, type RoundScoreResult } from '../shared/engine/scoring'
 
 type Screen = 'home' | 'demo' | 'stats'
@@ -89,41 +90,6 @@ const people = [
   { name: 'Noor', initial: 'N', color: '#ac6b8f', ready: true },
   { name: 'Jamie', initial: 'J', color: '#8f7842', ready: true },
 ]
-
-function PlayingCard({
-  card,
-  hidden = false,
-  mini = false,
-  selected = false,
-  onClick,
-  label,
-}: {
-  card?: CardData
-  hidden?: boolean
-  mini?: boolean
-  selected?: boolean
-  onClick?: () => void
-  label?: string
-}) {
-  const red = card?.suit === '♥' || card?.suit === '♦'
-  return (
-    <button
-      className={`playing-card ${hidden ? 'playing-card--hidden' : ''} ${mini ? 'playing-card--mini' : ''} ${selected ? 'playing-card--selected' : ''}`}
-      onClick={onClick}
-      disabled={!onClick}
-      aria-label={label ?? (hidden ? 'Face-down card' : `${card?.value} of ${card?.suit}`)}
-    >
-      {hidden ? (
-        <span className="card-back-pattern"><span>C</span></span>
-      ) : (
-        <>
-          <span className={`card-corner ${red ? 'red' : ''}`}><b>{card?.value}</b><i>{card?.suit}</i></span>
-          <span className={`card-suit ${red ? 'red' : ''}`}>{card?.suit}</span>
-        </>
-      )}
-    </button>
-  )
-}
 
 function Home({
   notice,
@@ -764,13 +730,15 @@ function Stats({ onBack }: { onBack: () => void }) {
     { name: 'Jamie', games: 9, gameWins: 7, gameLosses: 2, matches: 3, matchWins: 3, matchLosses: 0, rate: 78, color: '#8f7842' },
   ])
   const [liveData, setLiveData] = useState(false)
+  // Records are keyed by display name; use the name this device plays under.
+  const [playerName] = useState(savedName)
 
   useEffect(() => {
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-    if (!supabaseUrl || !anonKey) return
+    if (!supabaseUrl || !anonKey || !playerName) return
     let cancelled = false
-    fetchRivalrySummary({ supabaseUrl, anonKey }, 'Sahil').then((rows) => {
+    fetchRivalrySummary({ supabaseUrl, anonKey }, playerName).then((rows) => {
       if (cancelled) return
       const colors = ['#547ea8', '#ac6b8f', '#8f7842', '#4f8b75']
       setRivals(rows.map((row, index) => ({
@@ -787,7 +755,7 @@ function Stats({ onBack }: { onBack: () => void }) {
       setLiveData(true)
     }).catch(() => setLiveData(false))
     return () => { cancelled = true }
-  }, [])
+  }, [playerName])
 
   const totalGames = rivals.reduce((total, rival) => total + rival.games, 0)
   const totalGameWins = rivals.reduce((total, rival) => total + rival.gameWins, 0)
@@ -800,7 +768,7 @@ function Stats({ onBack }: { onBack: () => void }) {
       <nav className="inner-nav"><Logo dark /><button className="icon-label-button" onClick={onBack}><ArrowLeft size={17} /> Back to game</button></nav>
       <section className="stats-wrap">
         <div className="stats-heading">
-          <div><div className="eyebrow eyebrow--green"><Trophy size={14} /> Your record</div><h1>Friendly rivalries,<br /><em>properly settled.</em></h1></div>
+          <div><div className="eyebrow eyebrow--green"><Trophy size={14} /> {liveData ? `${playerName}’s record` : 'Your record'}</div><h1>Friendly rivalries,<br /><em>properly settled.</em></h1></div>
           <div className="career-card"><span>ALL-TIME GAME WINS</span><strong>{totalGameWins}</strong><small>from {totalGames} games · {totalGames ? Math.round(totalGameWins / totalGames * 100) : 0}%</small></div>
         </div>
         <div className="stat-grid">

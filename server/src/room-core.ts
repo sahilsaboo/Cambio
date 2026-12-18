@@ -12,7 +12,34 @@ import { applyGameCommand, gamePhase, isProtected } from '../../shared/engine/re
 import { chooseStartingPlayer, createGame, validateGameConfig } from '../../shared/engine/setup'
 import { MAX_PLAYERS, MIN_PLAYERS, type GameCommand, type GameConfig, type PlayerId } from '../../shared/engine/types'
 import { viewFor } from '../../shared/engine/view'
-import type { ClientCommand, RoomEvent, RoomSnapshot } from '../../shared/protocol'
+import {
+  addSeriesPlayer,
+  canPlayGame,
+  changeBestOf,
+  createSeries,
+  DEFAULT_BEST_OF,
+  endSeries,
+  proposeExtension,
+  recordSeriesGame,
+  removeSeriesPlayer,
+  SeriesError,
+  validateBestOf,
+  voteOnExtension,
+  type SeriesState,
+} from '../../shared/engine/series'
+import type { ClientCommand, RoomEvent, RoomSnapshot, SeriesView } from '../../shared/protocol'
+import {
+  addPlayerCall,
+  changeBestOfCall,
+  completeMatchCall,
+  leavePlayerCall,
+  offerExtensionCall,
+  recordGameCall,
+  startMatchCall,
+  trackingIds,
+  voteCall,
+  type TrackingCall,
+} from './tracking'
 import type { StoredPlayer, StoredRoom } from './types'
 
 export const DEFAULT_SETTINGS: GameConfig = { handSize: 4, deckCount: 1 }
@@ -26,10 +53,16 @@ export type CoreResult = { ok: true; events: RoomEvent[] } | { ok: false; code: 
 
 const reject = (code: string, message: string): CoreResult => ({ ok: false, code, message })
 
-export function createRoom(roomCode: string, host: StoredPlayer): StoredRoom {
+export interface CreateRoomOptions {
+  instanceId: string
+  trackingEnabled: boolean
+}
+
+export function createRoom(roomCode: string, host: StoredPlayer, options: CreateRoomOptions = { instanceId: 'local', trackingEnabled: false }): StoredRoom {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     roomCode,
+    instanceId: options.instanceId,
     phase: 'lobby',
     hostPlayerId: host.id,
     players: [host],
@@ -42,7 +75,53 @@ export function createRoom(roomCode: string, host: StoredPlayer): StoredRoom {
     previousWinnerIds: [],
     firstPlayerDraw: null,
     lastActivityAt: 0,
+    names: { [host.id]: host.name },
+    bestOf: DEFAULT_BEST_OF,
+    series: null,
+    seriesTracked: false,
+    gameStartedAt: null,
+    trackingEnabled: options.trackingEnabled,
+    outbox: [],
+    outboxCounter: 0,
   }
+}
+
+// ---------------------------------------------------------------------------
+// Result tracking
+
+const nameOf = (room: StoredRoom) => (id: PlayerId) => room.names[id] ?? 'Unknown player'
+const ids = (room: StoredRoom) => trackingIds(room.roomCode, room.instanceId)
+
+function track(room: StoredRoom, call: Pick<TrackingCall, 'fn' | 'args'>): void {
+  if (!room.trackingEnabled) return
+  room.outboxCounter += 1
+  room.outbox.push({ id: `${room.instanceId}-${room.outboxCounter}`, fn: call.fn, args: call.args, attempts: 0, notBefore: 0 })
+}
+
+/** Records a finished series in the database (only if the database knows about it). */
+function trackCompletion(room: StoredRoom, series: SeriesState): void {
+  if (room.seriesTracked && series.status === 'complete' && series.winnerId) {
+    track(room, completeMatchCall(ids(room), series, nameOf(room)(series.winnerId)))
+  }
+}
+
+/** Drops a player from the current series and tells the database. */
+function leaveSeries(room: StoredRoom, playerId: PlayerId): RoomEvent[] {
+  const series = room.series
+  if (!series || !series.playerIds.includes(playerId) || series.status === 'complete') return []
+  room.series = removeSeriesPlayer(series, playerId)
+  if (room.seriesTracked) track(room, leavePlayerCall(ids(room), series, nameOf(room)(playerId)))
+  return seriesChange(series, room.series)
+}
+
+/** Describes a series status change for clients, if any. */
+function seriesChange(before: SeriesState, after: SeriesState): RoomEvent[] {
+  if (before.status === after.status && before.bestOf === after.bestOf) return []
+  const change = after.status === 'tiebreak' ? 'tiebreak'
+    : after.status === 'extension-pending' ? 'target-reached'
+      : after.status === 'complete' ? 'complete'
+        : before.status === 'extension-pending' ? 'extended' : 'best-of'
+  return [{ audience: 'all', type: 'series-update', change, ...(after.leaderIds[0] ? { playerId: after.leaderIds[0] } : {}) }]
 }
 
 /** Socket close code telling a client it is no longer in the room. */
@@ -53,6 +132,7 @@ export function addPlayer(room: StoredRoom, player: StoredPlayer): CoreResult {
   if (room.phase === 'playing') return reject('GAME_IN_PROGRESS', 'New players can join once this game ends.')
   if (room.players.length >= MAX_PLAYERS) return reject('ROOM_FULL', `This room already has ${MAX_PLAYERS} players.`)
   room.players.push(player)
+  room.names[player.id] = player.name
   room.sequence += 1
   return { ok: true, events: [{ audience: 'all', type: 'player-joined', playerId: player.id, name: player.name }] }
 }
@@ -106,6 +186,55 @@ function route(room: StoredRoom, actorId: PlayerId, command: StateCommand, ctx: 
       return applyEngine(room, { ...command.action, actorId } as GameCommand, ctx)
     }
 
+    case 'series.set-best-of': {
+      if (!isHost) return reject('NOT_HOST', 'Only the host can change the series length.')
+      if (room.phase === 'playing') return reject('INVALID_PHASE', 'The series length can only change between games.')
+      const invalid = validateBestOf(command.bestOf)
+      if (invalid) return reject('INVALID_BEST_OF', invalid)
+      room.bestOf = command.bestOf
+      const series = room.series
+      if (!series || series.status === 'complete') {
+        return { ok: true, events: [{ audience: 'all', type: 'series-update', change: 'best-of' }] }
+      }
+      if (!canPlayGame(series)) return reject('INVALID_PHASE', 'Someone reached the target. Propose an extension or end the series.')
+      room.series = changeBestOf(series, command.bestOf)
+      if (room.seriesTracked && room.series.bestOf !== series.bestOf) {
+        track(room, changeBestOfCall(ids(room), room.series, nameOf(room)(actorId)))
+      }
+      const events = seriesChange(series, room.series)
+      return { ok: true, events: events.length ? events : [{ audience: 'all', type: 'series-update', change: 'best-of' }] }
+    }
+
+    case 'series.propose-extension':
+    case 'series.end': {
+      if (!isHost) return reject('NOT_HOST', 'Only the host can decide how the series continues.')
+      const series = room.series
+      if (!series) return reject('INVALID_PHASE', 'No series is in progress.')
+      return withSeries(() => {
+        if (command.type === 'series.end') {
+          room.series = endSeries(series)
+          trackCompletion(room, room.series)
+          return [{ audience: 'all', type: 'series-update', change: 'complete', playerId: room.series.winnerId! }]
+        }
+        room.series = proposeExtension(series, command.bestOf)
+        track(room, offerExtensionCall(ids(room), room.series))
+        return [{ audience: 'all', type: 'series-update', change: 'proposed' }]
+      })
+    }
+
+    case 'series.vote': {
+      const series = room.series
+      if (!series) return reject('INVALID_PHASE', 'No series is in progress.')
+      return withSeries(() => {
+        const sequence = series.extension?.sequence ?? 0
+        room.series = voteOnExtension(series, actorId, command.accept)
+        track(room, voteCall(ids(room), series, sequence, nameOf(room)(actorId), command.accept))
+        trackCompletion(room, room.series)
+        const changed = seriesChange(series, room.series)
+        return changed.length ? changed : [{ audience: 'all', type: 'series-update', change: 'vote', playerId: actorId }]
+      })
+    }
+
     case 'host.decide': {
       if (!isHost) return reject('NOT_HOST', 'Only the host can decide for a disconnected player.')
       if (room.phase !== 'playing' || !room.game) return reject('INVALID_PHASE', 'No game is in progress.')
@@ -124,8 +253,20 @@ function route(room: StoredRoom, actorId: PlayerId, command: StateCommand, ctx: 
           ? { type: 'host-resolve-pending', playerId: target.id }
           : { type: 'host-remove-player', playerId: target.id }
       const result = applyEngine(room, engineCommand, ctx)
-      return result.ok ? { ok: true, events: [decided, ...result.events] } : result
+      if (!result.ok) return result
+      // A removed player loses this game and leaves the current series.
+      const seriesEvents = command.decision === 'remove' ? leaveSeries(room, target.id) : []
+      return { ok: true, events: [decided, ...result.events, ...seriesEvents] }
     }
+  }
+}
+
+function withSeries(apply: () => RoomEvent[]): CoreResult {
+  try {
+    return { ok: true, events: apply() }
+  } catch (error) {
+    if (error instanceof SeriesError) return reject(error.code, error.message)
+    throw error
   }
 }
 
@@ -144,7 +285,7 @@ function removeFromRoom(room: StoredRoom, playerId: PlayerId, removedByHost: boo
   room.players.splice(index, 1)
   room.tickets = room.tickets.filter((ticket) => ticket.playerId !== playerId)
   room.previousWinnerIds = room.previousWinnerIds.filter((id) => id !== playerId)
-  const events: RoomEvent[] = [{ audience: 'all', type: 'player-left', playerId, removedByHost }]
+  const events: RoomEvent[] = [{ audience: 'all', type: 'player-left', playerId, removedByHost }, ...leaveSeries(room, playerId)]
 
   if (room.hostPlayerId === playerId && room.players.length > 0) {
     // Prefer the next connected player clockwise from the old seat, else the next seat.
@@ -159,6 +300,9 @@ function removeFromRoom(room: StoredRoom, playerId: PlayerId, removedByHost: boo
 function startGame(room: StoredRoom, isHost: boolean, ctx: CoreContext): CoreResult {
   if (!isHost) return reject('NOT_HOST', 'Only the host can start the game.')
   if (room.phase === 'playing') return reject('INVALID_PHASE', 'A game is already in progress.')
+  if (room.series?.status === 'extension-pending') {
+    return reject('SERIES_DECISION_PENDING', 'Someone reached the series target. Extend or end the series first.')
+  }
   if (room.players.length < MIN_PLAYERS) return reject('NOT_ENOUGH_PLAYERS', `At least ${MIN_PLAYERS} players are needed.`)
   const notReady = room.players.filter((player) => !player.ready || !ctx.connected.has(player.id))
   if (notReady.length > 0) {
@@ -168,14 +312,17 @@ function startGame(room: StoredRoom, isHost: boolean, ctx: CoreContext): CoreRes
   if (invalid) return reject('INVALID_SETTINGS', invalid)
 
   const playerIds = room.players.map((player) => player.id)
+  const events: RoomEvent[] = startSeriesGame(room, playerIds)
   const choice = chooseStartingPlayer(playerIds, room.gameNumber === 0 ? null : room.previousWinnerIds, ctx.rng)
-  const { state, events } = createGame(
+  const { state, events: gameEvents } = createGame(
     { gameId: `${room.roomCode}-${room.gameNumber + 1}`, playerIds, startingPlayerId: choice.playerId, config: room.settings },
     ctx.rng,
   )
+  events.push(...gameEvents)
   room.game = state
   room.phase = 'playing'
   room.gameNumber += 1
+  room.gameStartedAt = new Date().toISOString()
   room.firstPlayerDraw = choice.method === 'high-card' ? choice.highCard : null
   for (const player of room.players) {
     player.ready = false
@@ -184,19 +331,56 @@ function startGame(room: StoredRoom, isHost: boolean, ctx: CoreContext): CoreRes
   return { ok: true, events }
 }
 
+/**
+ * Makes sure a series is ready for the next game: starts a new one if needed,
+ * brings in players who joined between games, and creates it in the database.
+ */
+function startSeriesGame(room: StoredRoom, playerIds: PlayerId[]): RoomEvent[] {
+  const events: RoomEvent[] = []
+  if (!room.series || room.series.status === 'complete') {
+    room.series = createSeries((room.series?.number ?? 0) + 1, playerIds, room.bestOf)
+    room.seriesTracked = false
+    events.push({ audience: 'all', type: 'series-update', change: 'started' })
+  }
+  for (const id of playerIds) {
+    if (room.series.playerIds.includes(id)) continue
+    room.series = addSeriesPlayer(room.series, id)
+    if (room.seriesTracked) track(room, addPlayerCall(ids(room), room.series, id, nameOf(room)(id)))
+  }
+  // Anyone in the series but not at the table left between games.
+  for (const id of [...room.series.playerIds]) if (!playerIds.includes(id)) events.push(...leaveSeries(room, id))
+  if (!room.seriesTracked) {
+    track(room, startMatchCall(ids(room), room.series, nameOf(room)))
+    room.seriesTracked = true
+  }
+  return events
+}
+
 function applyEngine(room: StoredRoom, command: GameCommand, ctx: CoreContext): CoreResult {
   const result = applyGameCommand(room.game!, command, ctx.rng)
   if (!result.ok) return reject(result.error.code, result.error.message)
   room.game = result.state
-  settleFinishedGame(room)
-  return { ok: true, events: result.events }
+  return { ok: true, events: [...result.events, ...settleFinishedGame(room)] }
 }
 
-function settleFinishedGame(room: StoredRoom): void {
-  if (room.game?.result && room.phase === 'playing') {
-    room.phase = 'round-ended'
-    room.previousWinnerIds = [...room.game.result.score.winnerIds]
-  }
+/** Once a game is scored: update the series and queue the database writes. */
+function settleFinishedGame(room: StoredRoom): RoomEvent[] {
+  const result = room.game?.result
+  if (!result || room.phase !== 'playing') return []
+  room.phase = 'round-ended'
+  room.previousWinnerIds = [...result.score.winnerIds]
+  const series = room.series
+  if (!series || !canPlayGame(series)) return []
+  room.series = recordSeriesGame(series, result.score.winnerIds)
+  track(room, recordGameCall({
+    ids: ids(room),
+    series: room.series,
+    gameNumber: room.gameNumber,
+    startedAt: room.gameStartedAt ?? new Date().toISOString(),
+    result,
+    nameOf: nameOf(room),
+  }))
+  return seriesChange(series, room.series)
 }
 
 /**
@@ -245,8 +429,7 @@ export function runAutomation(room: StoredRoom, ctx: CoreContext): RoomEvent[] {
     const result = applyGameCommand(game, step, ctx.rng)
     if (!result.ok) break
     room.game = result.state
-    events.push(...result.events)
-    settleFinishedGame(room)
+    events.push(...result.events, ...settleFinishedGame(room))
   }
   return events
 }
@@ -294,5 +477,23 @@ export function snapshotFor(room: StoredRoom, viewerId: PlayerId | null, connect
     game: room.game ? viewFor(room.game, viewerId) : null,
     firstPlayerDraw: room.firstPlayerDraw,
     previousWinnerIds: [...room.previousWinnerIds],
+    bestOf: room.bestOf,
+    series: room.series ? seriesView(room.series) : null,
+    names: { ...room.names },
+    tracking: { enabled: room.trackingEnabled, pendingWrites: room.outbox.length },
+  }
+}
+
+function seriesView(series: SeriesState): SeriesView {
+  return {
+    number: series.number,
+    bestOf: series.bestOf,
+    targetWins: series.targetWins,
+    status: series.status,
+    gamesPlayed: series.gamesPlayed,
+    standings: series.playerIds.map((playerId) => ({ playerId, wins: series.wins[playerId] ?? 0 })),
+    leaderIds: [...series.leaderIds],
+    extension: series.extension ? { proposedBestOf: series.extension.proposedBestOf, votes: { ...series.extension.votes } } : null,
+    winnerId: series.winnerId,
   }
 }

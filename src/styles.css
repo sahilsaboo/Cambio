@@ -377,9 +377,6 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .button--ghost { color: var(--green); background: transparent; box-shadow: inset 0 0 0 1px #b9c6c0; }
 .button--ghost:hover { background: #eef2ef; }
 .lobby-error { margin-top: 14px; }
-.game-pending-panel { margin-bottom: 18px; padding: 16px 18px; display: flex; gap: 12px; align-items: center; color: var(--green); }
-.game-pending-panel div { display: flex; flex-direction: column; gap: 3px; }
-.game-pending-panel span { color: #6c7c76; font-size: 12px; }
 .last-game-panel { margin-bottom: 18px; }
 .last-game-panel p { margin: 0; padding: 0 19px 17px; color: #6c7c76; font-size: 12px; }
 .last-game-standings { margin: 0; padding: 4px 19px 12px; list-style: none; display: flex; flex-direction: column; gap: 6px; }
@@ -387,3 +384,64 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .last-game-standings li.winner { background: #e2efe8; font-weight: 700; }
 .last-game-standings li.winner span::after { content: ' 🏆'; }
 .player-row .avatar { color: #fff; font-size: 14px; }
+
+/* ---- Live table: seats for 2–6 players ---- */
+.opponent--top-left { top: 22px; left: 27%; transform: translateX(-50%); }
+.opponent--top-right { top: 22px; left: 73%; transform: translateX(-50%); }
+.opponent--active .opponent-info small { color: #f1c05c; }
+.table-connection { position: absolute; z-index: 9; top: 14px; left: 50%; transform: translateX(-50%); margin: 0; }
+.host-panel { position: absolute; z-index: 9; top: 24px; left: 30px; max-width: 300px; padding: 10px 12px; border: 1px solid rgba(239, 194, 101, .45); border-radius: 7px; background: rgba(6, 37, 28, .92); display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.host-panel > b { color: #f4cc76; font-size: 10px; }
+.host-panel-row { display: flex; flex-direction: column; gap: 6px; }
+.host-panel-row > span { color: #c9d8d2; font-size: 9px; }
+.host-panel-row > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.host-panel-row button { padding: 6px 8px; border: 1px solid rgba(244, 207, 127, .6); border-radius: 5px; background: transparent; color: #f3c768; font-size: 8px; font-weight: 800; cursor: pointer; }
+.host-panel-row button:hover { background: #e8b64f; color: #173c30; }
+.host-panel-row .host-remove { border-color: rgba(232, 101, 67, .6); color: #f19a80; }
+.host-panel-row .host-remove:hover { background: var(--coral); color: #fff; }
+.game-nav-actions .round-avatar { display: grid; place-items: center; }
+@media (max-width: 900px) {
+  .opponent--top-left { left: 24%; }
+  .opponent--top-right { left: 76%; }
+}
+@media (max-width: 650px) {
+  .opponent--top-left, .opponent--top-right { top: 14px; }
+  .opponent--top-left .opponent-info, .opponent--top-right .opponent-info { flex-direction: column; }
+  .host-panel { top: auto; bottom: 170px; left: 12px; right: 12px; max-width: none; }
+}
+
+/* Bottom dock: the toast and trays sit above your hand, never on top of it. */
+.table-dock { position: absolute; z-index: 8; left: 50%; bottom: 20px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.table-dock .your-area, .table-dock .game-toast, .table-dock .power-tray, .table-dock .match-tray, .table-dock .final-turn-tray { position: static; transform: none; }
+.table-dock .game-toast { pointer-events: none; }
+.opponent-info > .avatar, .your-label > .avatar { display: inline-grid; }
+@media (max-width: 900px) {
+  .table-dock { width: 95%; }
+  .table-dock .your-area { width: 100%; }
+}
+@media (max-width: 650px) {
+  .table-dock { bottom: 14px; gap: 8px; }
+  .table-dock .power-tray, .table-dock .match-tray, .table-dock .final-turn-tray { width: 100%; }
+}
+.drawer-scrim.result-scrim { justify-content: center; }
+
+/* Active player: soft gold ring on the avatar and card board. */
+.opponent--active .avatar, .your-area--active .avatar { box-shadow: 0 0 0 3px #eebc56, 0 0 14px rgba(238, 188, 86, .45); }
+.opponent--active .opponent-hand, .your-area--active .your-hand { border-radius: 8px; outline: 2px solid rgba(238, 188, 86, .55); outline-offset: 5px; box-shadow: 0 0 22px rgba(238, 188, 86, .16); }
+
+/* Recent activity: last few events, desktop only. */
+.activity-log { position: absolute; z-index: 6; left: 30px; bottom: 24px; width: 250px; margin: 0; padding: 10px 12px; list-style: none; border: 1px solid rgba(215, 235, 226, .14); border-radius: 7px; background: rgba(6, 37, 28, .72); display: flex; flex-direction: column; gap: 5px; pointer-events: none; }
+.activity-log li { color: #a8beb6; font-size: 9px; line-height: 1.35; }
+.activity-log li:last-child { color: #f4e8d0; }
+
+/* Double-tap matching: keep mobile browsers from zooming on the second tap. */
+.playing-card { touch-action: manipulation; }
+
+@media (max-width: 1100px) { .activity-log { display: none; } }
+@media (max-width: 650px) { .match-window-badge { display: none; } }
+
+/* Series panel (reuses the last-game panel look) */
+.series-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 19px 14px; }
+.series-actions .button { padding: 10px 14px; font-size: 12px; }
+.last-game-panel .series-saving { padding-top: 0; color: #9aa6a1; font-size: 11px; }
+.round-result .result-series { margin: -8px 0 18px; color: var(--muted); font-size: 12px; }

@@ -153,6 +153,7 @@ export function createGame(input: CreateGameInput, rng: Rng): { state: GameState
     nextWindowId: 1,
     pendingGives: [],
     removedPlayerIds: [],
+    removedHands: {},
     result: null,
     revision: 0,
   }

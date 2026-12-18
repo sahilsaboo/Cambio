@@ -43,7 +43,8 @@ export async function fetchRivalrySummary(
     method: 'POST',
     headers: {
       apikey: options.anonKey,
-      authorization: `Bearer ${options.anonKey}`,
+      // Legacy anon keys are JWTs and also go in Authorization; newer sb_publishable_ keys use only apikey.
+      ...(options.anonKey.startsWith('eyJ') ? { authorization: `Bearer ${options.anonKey}` } : {}),
       'content-type': 'application/json',
     },
     body: JSON.stringify({ p_player_name: playerName }),

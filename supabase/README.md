@@ -13,6 +13,10 @@ Supabase stores an append-only record of completed games and completed match ser
 
 The realtime server must reject two connected players with the same normalized name in one room. The database deliberately treats the same normalized name in different rooms as the same person; without accounts this is convenient, but it is not secure identity verification.
 
+## Tests
+
+`npm test` applies every migration to an in-process Postgres (PGlite) with Supabase's roles, then exercises the functions, permissions, and rivalry views (`supabase/tests`). The server's series tests also replay real room activity into it. No Docker is needed.
+
 ## Apply migrations
 
 Link a Supabase project and apply the migrations in order:
@@ -52,6 +56,9 @@ All calls below use the service-role client. Client command IDs/room IDs should 
 3. Between games, call `change_match_best_of` when the host changes X.
 4. At the target, call `offer_match_extension`, then record each participant's immutable decision through `vote_match_extension`.
 5. If the series ends, call `complete_tracked_match`.
+6. When players join between games, call `add_match_player`; when they leave, call `leave_match_player` (migration 004). Only current participants vote, and a departure can complete a unanimous extension.
+
+The realtime server makes all of these calls itself (see `server/README.md`).
 
 `record_completed_game` and `complete_tracked_match` fingerprint their payloads. Retrying the same authority ID and result returns the original row; retrying that ID with different results fails.
 

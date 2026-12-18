@@ -86,6 +86,14 @@ Message types live in [`shared/protocol.ts`](../shared/protocol.ts), shared with
 - All messages and connection changes run through one per-room queue, so simultaneous match attempts are applied one at a time. The first valid claim wins; a later claim on the same card finds it gone.
 - Disconnected players are handled automatically where the rules allow it: they count as Done in the end-of-round window, the host role passes to the next connected player clockwise, and players set to `skip-while-away` have their turns forfeited and pending cards resolved until they reconnect.
 
+## Result tracking
+
+`src/tracking.ts` turns series and game events into calls to the database functions in `supabase/migrations`. Room logic appends them to an outbox stored with the room; the Durable Object's alarm delivers them in order, outside the command queue, so games never wait on the database.
+
+- Retries back off from 5 seconds to an hour, up to 10 attempts. Bad requests (4xx) are logged and dropped, since retrying cannot fix them.
+- IDs are `<ROOM>-<instance>-s<series>` and `<ROOM>-<instance>-g<game>`. The random instance part keeps a reused room code from colliding, and the database functions are idempotent on these IDs.
+- Both key formats work: legacy `service_role` JWTs are also sent as a bearer token; newer `sb_secret_` keys go only in the `apikey` header.
+
 ## Private information
 
 The stored game state contains every card face and is never sent directly. Each socket gets `viewFor(game, playerId)`, which reports face-down positions only as occupied or empty. Private events (a drawn card, a peek result, black-King cards) are delivered only to the acting player and are not persisted.
@@ -94,6 +102,6 @@ The stored game state contains every card face and is never sent directly. Each 
 
 - Configure the production frontend and preview URLs in `ALLOWED_ORIGINS`.
 - Keep the rules reducer deterministic and free of network I/O.
-- Submit a completed result to Supabase from a server-side trusted integration, using the game ID (`<ROOM>-<n>`) for idempotency. Not yet wired.
+- Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as Worker secrets (`npx wrangler secret put ...`) to save results. Without them, rooms run normally and nothing is saved.
 - The command receipt cache is bounded to 512 entries. Persistent match history belongs in Supabase.
 - Reconnect after every socket close and issue `sync`.

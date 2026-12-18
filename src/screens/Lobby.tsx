@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -19,12 +19,22 @@ import {
   X,
 } from 'lucide-react'
 import { drawPileAfterDeal, minimumDeckCount, validateGameConfig } from '../../shared/engine/setup'
+import { MAX_BEST_OF, MIN_BEST_OF, winsNeeded } from '../../shared/engine/series'
 import { MAX_DECKS, MAX_PLAYERS, MIN_PLAYERS, type GameConfig } from '../../shared/engine/types'
-import type { RoomSnapshot } from '../../shared/protocol'
+import type { RoomEvent, RoomSnapshot } from '../../shared/protocol'
 import { inviteUrl } from '../net/config'
-import { CommandError, useRoom } from '../net/useRoom'
+import { CommandError, useRoom, type CommandInput } from '../net/useRoom'
 import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
+import { Table } from './Table'
+import { belongsInLog, describeEvent, revealKey, slotsTouched, type Reveal } from './tableText'
+
+const PEEK_REVEAL_MS = 5000
+const MATCH_REVEAL_MS = 2500
+const MESSAGE_MS = 3500
+const ACTIVITY_LINES = 4
+
+type TableMessage = { id: number; text?: string; events?: RoomEvent[] }
 
 export function Lobby({
   roomCode,
@@ -36,10 +46,47 @@ export function Lobby({
   /** Called when the player leaves, is removed, or cannot join. A message is shown on the home screen. */
   onExit: (message: string | null, reopenJoin: boolean) => void
 }) {
-  const { status, statusMessage, playerId, snapshot, send } = useRoom(roomCode, playerName)
+  const [reveals, setReveals] = useState<Record<string, Reveal>>({})
+  const [message, setMessage] = useState<TableMessage | null>(null)
+  const [recentEvents, setRecentEvents] = useState<RoomEvent[]>([])
+  const messageCounter = useRef(0)
+
+  const showMessage = useCallback((next: Omit<TableMessage, 'id'>) => {
+    messageCounter.current += 1
+    const id = messageCounter.current
+    setMessage({ id, ...next })
+    window.setTimeout(() => setMessage((current) => (current?.id === id ? null : current)), MESSAGE_MS)
+  }, [])
+
+  // Private peeks and public match attempts flip a card face-up briefly; later board changes clear stale reveals.
+  const onEvents = useCallback((events: RoomEvent[]) => {
+    setReveals((current) => {
+      const next = { ...current }
+      for (const event of events) {
+        for (const ref of slotsTouched(event)) delete next[revealKey(ref)]
+        if (event.type === 'peek-result' || (event.type === 'match-attempted' && !event.correct)) {
+          const key = revealKey(event.target)
+          const reveal: Reveal = { card: event.card, kind: event.type === 'peek-result' ? 'peek' : 'match' }
+          next[key] = reveal
+          window.setTimeout(() => setReveals((latest) => {
+            if (latest[key] !== reveal) return latest
+            const trimmed = { ...latest }
+            delete trimmed[key]
+            return trimmed
+          }), event.type === 'peek-result' ? PEEK_REVEAL_MS : MATCH_REVEAL_MS)
+        }
+      }
+      return next
+    })
+    setRecentEvents((current) => [...current, ...events.filter(belongsInLog)].slice(-40))
+    showMessage({ events })
+  }, [showMessage])
+
+  const { status, statusMessage, playerId, snapshot, send } = useRoom(roomCode, playerName, onEvents)
   const [copied, setCopied] = useState(false)
   const [advanced, setAdvanced] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [dismissedResultFor, setDismissedResultFor] = useState(0)
 
   useEffect(() => {
     if (status === 'failed') onExit(statusMessage, true)
@@ -53,6 +100,13 @@ export function Lobby({
     } catch (error) {
       setActionError(error instanceof CommandError ? error.message : 'Something went wrong.')
     }
+  }
+
+  /** Table actions: errors appear in the table's message line instead of the lobby. */
+  const runOnTable = (command: CommandInput) => {
+    send(command).catch((error: unknown) => {
+      showMessage({ text: error instanceof CommandError ? error.message : 'Something went wrong.' })
+    })
   }
 
   const copyInvite = () => {
@@ -81,6 +135,33 @@ export function Lobby({
           <button className="icon-label-button" onClick={() => onExit(null, false)}><ArrowLeft size={17} /> Back</button>
         </section>
       </main>
+    )
+  }
+
+  const showTable = Boolean(snapshot.game) && (
+    snapshot.phase === 'playing' || (snapshot.phase === 'round-ended' && dismissedResultFor !== snapshot.gameNumber)
+  )
+  if (showTable) {
+    const nameOf = (id: string) => snapshot.names[id] ?? 'Someone'
+    const text = message?.text ?? message?.events
+      ?.map((event) => describeEvent(event, nameOf, playerId))
+      .filter((line): line is string => Boolean(line))
+      .at(-1) ?? null
+    return (
+      <Table
+        snapshot={snapshot}
+        playerId={playerId}
+        reveals={reveals}
+        message={text}
+        activity={recentEvents
+          .map((event) => describeEvent(event, nameOf, playerId))
+          .filter((line): line is string => Boolean(line))
+          .slice(-ACTIVITY_LINES)}
+        connectionProblem={status === 'open' ? null : statusMessage ?? 'Reconnecting…'}
+        run={runOnTable}
+        onLeave={() => onExit(null, false)}
+        onDismissResult={() => setDismissedResultFor(snapshot.gameNumber)}
+      />
     )
   }
 
@@ -119,15 +200,7 @@ export function Lobby({
 
         {snapshot.phase === 'round-ended' && snapshot.game?.result && <LastGame snapshot={snapshot} />}
 
-        {inGame && (
-          <div className="panel game-pending-panel">
-            <Sparkles size={18} />
-            <div>
-              <b>Game {snapshot.gameNumber} is underway</b>
-              <span>The live table view is the next build step. The server is running this game now.</span>
-            </div>
-          </div>
-        )}
+        <SeriesPanel snapshot={snapshot} playerId={playerId} isHost={isHost} run={run} />
 
         <div className="room-grid">
           <section className="panel players-panel">
@@ -218,6 +291,8 @@ export function Lobby({
               </div>
             </div>
 
+            <SeriesLengthControl snapshot={snapshot} isHost={isHost} onChange={(bestOf) => run({ type: 'series.set-best-of', bestOf })} />
+
             <div className="rule-line">
               <span className="rule-icon"><EyeOff size={19} /></span>
               <div><b>Pre-game peek</b><span>No one sees their cards before play begins</span></div>
@@ -272,6 +347,7 @@ export function Lobby({
 /** The first reason the host cannot start yet, or null. Mirrors the server's checks. */
 function startBlocker(snapshot: RoomSnapshot): string | null {
   const { players, settings } = snapshot
+  if (snapshot.series?.status === 'extension-pending') return 'Someone reached the series target. Settle the series first.'
   if (players.length < MIN_PLAYERS) return `Waiting for at least ${MIN_PLAYERS} players. Share the code ${snapshot.roomCode}.`
   const offline = players.filter((player) => !player.connected)
   if (offline.length > 0) return `${names(offline)} ${offline.length === 1 ? 'is' : 'are'} offline.`
@@ -295,7 +371,7 @@ function names(players: { name: string }[]): string {
 
 function LastGame({ snapshot }: { snapshot: RoomSnapshot }) {
   const result = snapshot.game!.result!
-  const nameOf = (id: string) => snapshot.players.find((player) => player.id === id)?.name ?? 'A former player'
+  const nameOf = nameIn(snapshot)
   const standings = [...result.score.standings].sort((a, b) => a.score - b.score)
   return (
     <div className="panel last-game-panel">
@@ -316,6 +392,122 @@ function LastGame({ snapshot }: { snapshot: RoomSnapshot }) {
         {result.score.winnerIds.length === 1
           ? `${nameOf(result.score.winnerIds[0])} goes first.`
           : `One of ${names(result.score.winnerIds.map((id) => ({ name: nameOf(id) })))}, picked at random, goes first.`}
+      </p>
+    </div>
+  )
+}
+
+const nameIn = (snapshot: RoomSnapshot) => (id: string) => snapshot.names[id] ?? 'A former player'
+
+/** Best-of selector. Changes apply to the series in progress, or to the next series once one ends. */
+function SeriesLengthControl({ snapshot, isHost, onChange }: { snapshot: RoomSnapshot; isHost: boolean; onChange: (bestOf: number) => void }) {
+  const series = snapshot.series
+  const inPlay = series && (series.status === 'active' || series.status === 'tiebreak')
+  const current = inPlay ? series.bestOf : snapshot.bestOf
+  const locked = !isHost || snapshot.phase === 'playing' || series?.status === 'extension-pending'
+  const options = Array.from({ length: (MAX_BEST_OF - MIN_BEST_OF) / 2 + 1 }, (_, index) => MIN_BEST_OF + index * 2)
+  return (
+    <div className="rule-control">
+      <label>
+        Series length
+        <span>Best of {current} · first to {winsNeeded(current)} game win{winsNeeded(current) > 1 ? 's' : ''}{inPlay ? ' · changes apply to this series' : ''}</span>
+      </label>
+      <div className="segmented">
+        {[1, 3, 5, 7].map((bestOf) => (
+          <button key={bestOf} className={current === bestOf ? 'active' : ''} disabled={locked} onClick={() => onChange(bestOf)}>
+            {bestOf === 1 ? 'Single' : `Bo${bestOf}`}
+          </button>
+        ))}
+      </div>
+      <label className="custom-count">
+        <span>Longer series</span>
+        <select aria-label="Series length" value={current} disabled={locked} onChange={(event) => onChange(Number(event.target.value))}>
+          {options.map((bestOf) => <option key={bestOf} value={bestOf}>Best of {bestOf}</option>)}
+        </select>
+      </label>
+    </div>
+  )
+}
+
+/** Standings and the decisions a series needs between games. */
+function SeriesPanel({
+  snapshot,
+  playerId,
+  isHost,
+  run,
+}: {
+  snapshot: RoomSnapshot
+  playerId: string
+  isHost: boolean
+  run: (command: CommandInput) => void
+}) {
+  const series = snapshot.series
+  if (!series) return null
+  const nameOf = nameIn(snapshot)
+  const who = (id: string) => (id === playerId ? 'You' : nameOf(id))
+  const leader = series.leaderIds[0]
+  const standings = [...series.standings].sort((a, b) => b.wins - a.wins)
+  const extension = series.extension
+  const myVote = extension?.votes[playerId]
+  const inSeries = series.standings.some((standing) => standing.playerId === playerId)
+  const extensionOptions = [series.bestOf + 2, series.bestOf + 4].filter((bestOf) => bestOf <= MAX_BEST_OF)
+
+  let headline: string
+  let detail: string
+  if (series.status === 'complete') {
+    headline = `${who(series.winnerId!)} won series ${series.number}`
+    detail = `The next game starts a new best of ${snapshot.bestOf}.`
+  } else if (series.status === 'tiebreak') {
+    headline = `Tiebreak: ${series.leaderIds.map(who).join(' and ')}`
+    detail = `Tied at ${series.targetWins}. The series goes to whichever of them wins a game outright.`
+  } else if (series.status === 'extension-pending') {
+    headline = `${who(leader)} reached ${series.targetWins} win${series.targetWins > 1 ? 's' : ''}`
+    detail = extension?.proposedBestOf
+      ? `Extend to best of ${extension.proposedBestOf}? It continues only if everyone says yes.`
+      : isHost ? 'Extend the series, or end it here?' : `Waiting for ${nameOf(snapshot.hostPlayerId)} to extend or end the series.`
+  } else {
+    headline = `Series ${series.number} · best of ${series.bestOf}`
+    detail = `First to ${series.targetWins} game win${series.targetWins > 1 ? 's' : ''} takes the series.`
+  }
+
+  return (
+    <div className="panel last-game-panel series-panel">
+      <div className="panel-title">
+        <span><Trophy size={20} /> {headline}</span>
+        <small>{series.gamesPlayed} game{series.gamesPlayed === 1 ? '' : 's'} played</small>
+      </div>
+      <ol className="last-game-standings">
+        {standings.map((standing) => (
+          <li key={standing.playerId} className={standing.playerId === series.winnerId || series.leaderIds.includes(standing.playerId) ? 'winner' : ''}>
+            <span>{who(standing.playerId)}{extension?.proposedBestOf && standing.playerId in extension.votes ? (extension.votes[standing.playerId] ? ' · yes' : ' · no') : ''}</span>
+            <b>{standing.wins}</b>
+          </li>
+        ))}
+      </ol>
+      <p>{detail}</p>
+
+      {series.status === 'extension-pending' && !extension?.proposedBestOf && isHost && (
+        <div className="series-actions">
+          {extensionOptions.map((bestOf) => (
+            <button key={bestOf} className="button button--green" onClick={() => run({ type: 'series.propose-extension', bestOf })}>
+              Extend to best of {bestOf}
+            </button>
+          ))}
+          <button className="button button--ghost" onClick={() => run({ type: 'series.end' })}>End series</button>
+        </div>
+      )}
+
+      {series.status === 'extension-pending' && extension?.proposedBestOf && inSeries && myVote === undefined && (
+        <div className="series-actions">
+          <button className="button button--green" onClick={() => run({ type: 'series.vote', accept: true })}>Yes, keep playing</button>
+          <button className="button button--ghost" onClick={() => run({ type: 'series.vote', accept: false })}>No, end it</button>
+        </div>
+      )}
+
+      <p className="series-saving">
+        {!snapshot.tracking.enabled
+          ? 'Stats saving is off on this server.'
+          : snapshot.tracking.pendingWrites > 0 ? 'Saving results to stats…' : 'Results are saved to everyone’s stats.'}
       </p>
     </div>
   )

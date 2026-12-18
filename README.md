@@ -10,7 +10,7 @@ The current game rules and unresolved decisions are maintained in [RULES.md](./R
 npm install
 npm run dev            # app on http://localhost:5173
 cd server && npm install && npm run dev   # realtime server on http://localhost:8787
-npm test               # engine and room-rule tests
+npm test               # engine, room-rule, and database tests (Postgres runs in-process via PGlite)
 ```
 
 The app talks to the realtime server at `VITE_REALTIME_URL` (default `http://localhost:8787`).
@@ -22,6 +22,10 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 ## Included in the prototype
 
 - Live lobby on the realtime server: 4-letter room codes, join by code or invite link (`/room/ABCD`), ready-up, host settings, host removal, leave, and automatic rejoin after refresh
+- Live multiplayer table for 2–6 players (seating tuned for 2–4): draw, swap, powers, matching races, gives and placements, Cambio, final turns, the Done window, and scored results with every hand revealed
+- Host options when a player drops mid-game: skip this turn, skip until back, settle their cards, or remove them
+- Best-of-X series with tiebreaks, host-proposed extensions, and unanimous extension votes
+- Results saved to Supabase from the realtime server through a retrying outbox; the stats screen reads the player's live head-to-head record
 - Offline practice table (the original local prototype) linked from the home page
 - Configurable even starting hand size (2–12, with 4/6/8/10 shortcuts)
 - Pre-game peek disabled as a room rule
@@ -36,7 +40,7 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 - Supabase game, match, and rivalry tracking under `supabase/`
 - Personal and head-to-head win history interface
 
-The lobby runs on the authoritative server. The live game table is the next step; until then, a started game shows as in progress in the lobby. The stats screen still displays sample data until a Supabase project is configured.
+Lobby, gameplay, and series all run on the authoritative server; each browser renders only its own view of the table. Results are saved only when the realtime server has Supabase credentials, and the stats screen shows sample data until the browser has the public Supabase URL and anon key.
 
 ## Interface requirements
 
@@ -46,6 +50,8 @@ The lobby runs on the authoritative server. The live game table is the next step
   - 3 players: two opponents across the top, left and right.
   - 4 players: opponents left, top, and right.
   - 5 to 6 players: opponents in an arc across the top and sides with smaller cards.
+- Matching needs a double tap on the same card (within 2 seconds) so a stray tap never costs a penalty card.
+- The active player gets a gold ring on their avatar and cards; desktop shows the last four table events bottom-left (private peek results are never logged).
 - Nothing on the table is fixed demo data in production: player names, hands, the starting discard, and the draw pile all come from the server.
 
 ## Recommended production architecture

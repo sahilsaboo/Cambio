@@ -115,7 +115,15 @@ This is the living rules specification for this version of Cambio. Game behavior
 - The first player to reach `ceil(X / 2)` game wins wins the match.
 - The host may change X between games.
 - With 3 or more players, the room plays one shared series: the first player to reach the target wins the match. Head-to-head records are still tracked for every pair of players.
-- When someone reaches the current target, the players are offered an extension. The match continues only if every player agrees.
+- New rooms start at best of 3. X is an odd number from 1 to 15.
+- Every winner of a game gets a game win, including tied winners.
+- If two or more players reach the target in the same game, the series goes to a tiebreak among them: it continues until exactly one of them wins a game. That player has reached the target.
+- When someone reaches the current target, the host either ends the series or proposes a longer best-of (shortcuts: +2 or +4). Every current player then votes. Any "no" ends the series with the leader as winner; a unanimous "yes" continues with the new length.
+- No new game starts while that decision is pending.
+- Changing X between games applies to the series in progress and can immediately start a tiebreak or extension decision. An extension applies only to that series; the next series uses the host's chosen X.
+- When a series ends, the next game starts a new series.
+- Players who join between games enter the series with 0 wins. Players who leave the room, or are removed mid-game, leave the series; their votes are no longer needed. Rejoining later starts again at 0 wins.
+- A player removed mid-game is recorded as losing that game, with the score of the hand they held when removed.
 - Game records and match records are tracked separately.
 
 ### Matching the discard pile

@@ -3,6 +3,7 @@ import type { PlayerId } from '../../shared/engine/types'
 import { eventsFor } from '../../shared/engine/view'
 import { extractCommandId, parseClientCommand, type RoomEvent, type ServerMessage } from '../../shared/protocol'
 import { addPlayer, applyClientCommand, applyConnectionChange, CLOSE_REMOVED, createRoom, snapshotFor, type CoreContext } from './room-core'
+import { deliver, MAX_TRACKING_ATTEMPTS, retryDelayMs, type SupabaseConfig } from './tracking'
 import type { Env, JoinResponse, SocketAttachment, StoredPlayer, StoredRoom } from './types'
 import { errorResponse, json, normalizePlayerName, playerNameKey, randomToken } from './utils'
 
@@ -25,8 +26,8 @@ export class CambioRoom implements DurableObject {
     void this.env
     this.state.blockConcurrencyWhile(async () => {
       const stored = await this.state.storage.get<StoredRoom>(ROOM_KEY)
-      // Rooms saved by the pre-engine prototype are discarded.
-      this.room = stored?.schemaVersion === 2 ? stored : null
+      // Rooms saved by earlier versions are discarded.
+      this.room = stored?.schemaVersion === 3 ? stored : null
     })
   }
 
@@ -88,7 +89,10 @@ export class CambioRoom implements DurableObject {
     if (!roomCode || !playerName) return errorResponse(400, 'INVALID_CREATE', 'A valid room code and player name are required.')
 
     const host = newPlayer(playerName)
-    this.room = createRoom(roomCode, host)
+    this.room = createRoom(roomCode, host, {
+      instanceId: crypto.randomUUID().slice(0, 8),
+      trackingEnabled: this.supabase() !== null,
+    })
     const result = this.issueSession(host)
     await this.persist()
     return json(result, { status: 201 })
@@ -225,6 +229,65 @@ export class CambioRoom implements DurableObject {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Result tracking: deliver queued database writes in order, outside the command queue.
+
+  private supabase(): SupabaseConfig | null {
+    const url = this.env.SUPABASE_URL
+    const serviceKey = this.env.SUPABASE_SERVICE_ROLE_KEY
+    return url && serviceKey ? { url, serviceKey } : null
+  }
+
+  private async scheduleDelivery(): Promise<void> {
+    const next = this.room?.outbox[0]
+    if (!next || !this.supabase()) return
+    if ((await this.state.storage.getAlarm()) === null) await this.state.storage.setAlarm(Math.max(Date.now(), next.notBefore))
+  }
+
+  async alarm(): Promise<void> {
+    const config = this.supabase()
+    if (!config || !this.room) return
+    let delivered = false
+    for (let step = 0; step < 50; step += 1) {
+      const call = this.room?.outbox[0]
+      if (!call) break
+      if (call.notBefore > Date.now()) {
+        await this.state.storage.setAlarm(call.notBefore)
+        break
+      }
+      // The network call happens outside the queue so games never wait on the database.
+      const result = await deliver(config, call)
+      let retryAt: number | null = null
+      await this.enqueue(async () => {
+        const room = this.room
+        if (!room) return
+        const index = room.outbox.findIndex((entry) => entry.id === call.id)
+        if (index < 0) return
+        const entry = room.outbox[index]
+        if (result.ok) {
+          room.outbox.splice(index, 1)
+          delivered = true
+        } else {
+          entry.attempts += 1
+          if (!result.retryable || entry.attempts >= MAX_TRACKING_ATTEMPTS) {
+            console.error(`Dropping tracking call ${entry.fn} after ${entry.attempts} attempt(s): ${result.message}`)
+            room.outbox.splice(index, 1)
+          } else {
+            console.warn(`Tracking call ${entry.fn} failed (attempt ${entry.attempts}), retrying: ${result.message}`)
+            entry.notBefore = Date.now() + retryDelayMs(entry.attempts)
+            retryAt = entry.notBefore
+          }
+        }
+        await this.state.storage.put(ROOM_KEY, room)
+      })
+      if (retryAt !== null) {
+        await this.state.storage.setAlarm(retryAt)
+        break
+      }
+    }
+    if (delivered) this.broadcastUpdate([])
+  }
+
   private isExpired(): boolean {
     if (!this.room) return true
     if (this.room.players.length === 0) return true
@@ -290,6 +353,7 @@ export class CambioRoom implements DurableObject {
     this.room.tickets = this.room.tickets.filter((ticket) => ticket.expiresAt > Date.now())
     this.room.lastActivityAt = Date.now()
     await this.state.storage.put(ROOM_KEY, this.room)
+    await this.scheduleDelivery()
   }
 
   private sendError(socket: WebSocket, commandId: string | undefined, code: string, message: string): void {
