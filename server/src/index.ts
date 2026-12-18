@@ -16,14 +16,17 @@ export default {
 
     if (request.method === 'POST' && url.pathname === '/api/rooms') {
       const body = await readJson(request)
-      const requestedCode = typeof body.roomCode === 'string' ? normalizeRoomCode(body.roomCode) : null
-      const roomCode = requestedCode ?? createRoomCode()
-      const response = await roomStub(env, roomCode).fetch('https://room/create', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ roomCode, playerName: body.playerName }),
-      })
-      return withCors(response, request, env)
+      // 160,000 possible codes; retry on the rare collision with an active room.
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const roomCode = createRoomCode()
+        const response = await roomStub(env, roomCode).fetch('https://room/create', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ roomCode, playerName: body.playerName }),
+        })
+        if (response.status !== 409) return withCors(response, request, env)
+      }
+      return withCors(errorResponse(503, 'NO_ROOM_CODE', 'Could not find a free room code. Try again.'), request, env)
     }
 
     const match = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9-]+)\/(join|socket|snapshot)$/)

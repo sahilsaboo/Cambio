@@ -342,3 +342,48 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
   .power-tray > div, .match-tray > div { flex-basis: 100%; }
   .match-window-badge { top: 14px; right: 12px; }
 }
+
+/* ---- Entry dialog (create / join) ---- */
+.dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(6, 28, 22, .62); backdrop-filter: blur(3px); }
+.dialog { position: relative; width: min(420px, 100%); padding: 30px 28px 26px; border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 24px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; gap: 14px; }
+.dialog h2 { margin: 0; font: 600 26px 'Fraunces', serif; }
+.dialog p { margin: -6px 0 4px; color: #6c7c76; font-size: 13px; }
+.dialog-close { position: absolute; top: 14px; right: 14px; width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: #6c7c76; display: grid; place-items: center; cursor: pointer; }
+.dialog-close:hover { background: #ece9e1; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field span { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #6c7c76; }
+.field input { padding: 12px 13px; border: 1px solid #d3d1c7; border-radius: 7px; background: #fff; color: var(--ink); font-size: 15px; }
+.field input:focus { outline: 2px solid var(--green); outline-offset: 1px; border-color: transparent; }
+.field-code { font: 600 24px 'Fraunces', serif !important; letter-spacing: .3em; text-transform: uppercase; text-align: center; }
+.dialog-error { padding: 10px 12px; border-radius: 7px; background: #fbe6df; color: #9a3a20; font-size: 13px; }
+.dialog-submit { justify-content: center; margin-top: 4px; }
+.button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+
+/* ---- Home additions ---- */
+.home-notice { position: relative; z-index: 2; max-width: 640px; margin: 14px auto 0; padding: 11px 16px; border-radius: 8px; background: #fff4d6; color: #5d4511; font-size: 13px; text-align: center; }
+.demo-link { margin-top: 14px; padding: 0; border: 0; background: transparent; color: rgba(255,255,255,.6); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.demo-link:hover { color: #fff; }
+
+/* ---- Lobby additions ---- */
+.lobby-loading { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 80px; color: #597068; }
+.connection-banner { margin-bottom: 16px; padding: 10px 14px; border-radius: 8px; background: #fff4d6; color: #5d4511; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.player-row--offline { opacity: .55; }
+.remove-player { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #9aa6a1; display: grid; place-items: center; cursor: pointer; }
+.remove-player:hover { background: #fbe6df; color: #9a3a20; }
+.segmented button:disabled { cursor: default; }
+.segmented button:disabled:not(.active) { opacity: .6; }
+.rules-panel .rule-control + .rule-control { margin-top: 18px; }
+.room-footer-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.button--ghost { color: var(--green); background: transparent; box-shadow: inset 0 0 0 1px #b9c6c0; }
+.button--ghost:hover { background: #eef2ef; }
+.lobby-error { margin-top: 14px; }
+.game-pending-panel { margin-bottom: 18px; padding: 16px 18px; display: flex; gap: 12px; align-items: center; color: var(--green); }
+.game-pending-panel div { display: flex; flex-direction: column; gap: 3px; }
+.game-pending-panel span { color: #6c7c76; font-size: 12px; }
+.last-game-panel { margin-bottom: 18px; }
+.last-game-panel p { margin: 0; padding: 0 19px 17px; color: #6c7c76; font-size: 12px; }
+.last-game-standings { margin: 0; padding: 4px 19px 12px; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.last-game-standings li { display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 6px; background: #f3f1ea; font-size: 13px; }
+.last-game-standings li.winner { background: #e2efe8; font-weight: 700; }
+.last-game-standings li.winner span::after { content: ' 🏆'; }
+.player-row .avatar { color: #fff; font-size: 14px; }

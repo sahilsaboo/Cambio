@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,27 +6,25 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
-  Clock3,
-  Copy,
   Crown,
-  EyeOff,
-  Link,
   LockKeyhole,
   RotateCcw,
-  Settings2,
-  ShieldCheck,
   Sparkles,
   Swords,
   Trophy,
-  UserRoundPlus,
   UsersRound,
   X,
   Zap,
 } from 'lucide-react'
 import { fetchRivalrySummary } from './data/rivalry'
+import { roomCodeFromPath } from './net/config'
+import { savedSession } from './net/session'
+import { EntryDialog, type EntryMode } from './screens/EntryDialog'
+import { Lobby } from './screens/Lobby'
+import { Avatar, Logo } from './ui/common'
 import { scoreRound, type RoundScoreResult } from '../shared/engine/scoring'
 
-type Screen = 'home' | 'room' | 'game' | 'stats'
+type Screen = 'home' | 'demo' | 'stats'
 type Suit = '♠' | '♥' | '♦' | '♣'
 type CardValue = 'A' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K'
 
@@ -92,23 +90,6 @@ const people = [
   { name: 'Jamie', initial: 'J', color: '#8f7842', ready: true },
 ]
 
-function Logo({ dark = false }: { dark?: boolean }) {
-  return (
-    <div className={`logo ${dark ? 'logo--dark' : ''}`} aria-label="Cambio home">
-      <span className="logo-mark"><span>C</span></span>
-      <span>CAMBIO</span>
-    </div>
-  )
-}
-
-function Avatar({ person, small = false }: { person: typeof people[number]; small?: boolean }) {
-  return (
-    <span className={`avatar ${small ? 'avatar--small' : ''}`} style={{ background: person.color }}>
-      {person.initial}
-    </span>
-  )
-}
-
 function PlayingCard({
   card,
   hidden = false,
@@ -144,9 +125,22 @@ function PlayingCard({
   )
 }
 
-function Home({ onCreate, onStats }: { onCreate: () => void; onStats: () => void }) {
+function Home({
+  notice,
+  onCreate,
+  onJoin,
+  onDemo,
+  onStats,
+}: {
+  notice: string | null
+  onCreate: () => void
+  onJoin: () => void
+  onDemo: () => void
+  onStats: () => void
+}) {
   return (
     <main className="home-shell">
+      {notice && <div className="home-notice" role="status">{notice}</div>}
       <nav className="home-nav">
         <Logo dark />
         <div className="home-nav-links">
@@ -163,8 +157,9 @@ function Home({ onCreate, onStats }: { onCreate: () => void; onStats: () => void
           <p className="hero-lede">The beautifully simple memory game where every card matters. Create a room, invite your friends, and see who really knows what’s on the table.</p>
           <div className="hero-actions">
             <button className="button button--coral button--large" onClick={onCreate}>Create a game <ArrowRight size={18} /></button>
-            <button className="text-button">Join with a code <ChevronRight size={17} /></button>
+            <button className="text-button" onClick={onJoin}>Join with a code <ChevronRight size={17} /></button>
           </div>
+          <button className="demo-link" onClick={onDemo}>Or try the offline practice table</button>
           <div className="social-proof">
             <div className="stacked-avatars">
               {people.slice(1).map((p) => <Avatar key={p.name} person={p} small />)}
@@ -190,110 +185,6 @@ function Home({ onCreate, onStats }: { onCreate: () => void; onStats: () => void
         <div><span>02</span><b>Invite friends</b><p>Share one link. No downloads needed.</p></div>
         <i />
         <div><span>03</span><b>Lowest score wins</b><p>Swap, spy, and call Cambio at the right time.</p></div>
-      </section>
-    </main>
-  )
-}
-
-function Room({
-  handSize,
-  setHandSize,
-  onBack,
-  onStart,
-}: {
-  handSize: number
-  setHandSize: (size: number) => void
-  onBack: () => void
-  onStart: () => void
-}) {
-  const [copied, setCopied] = useState(false)
-  const [advanced, setAdvanced] = useState(false)
-
-  const copyInvite = () => {
-    navigator.clipboard?.writeText('https://cambio.sahilsaboo.com/room/MINT-FOX')
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1600)
-  }
-
-  return (
-    <main className="paper-shell">
-      <nav className="inner-nav">
-        <Logo dark />
-        <button className="icon-label-button" onClick={onBack}><ArrowLeft size={17} /> Leave room</button>
-      </nav>
-
-      <section className="room-wrap">
-        <header className="room-header">
-          <div>
-            <div className="eyebrow eyebrow--green"><span>●</span> Private room</div>
-            <h1>Friday night Cambio</h1>
-            <p>Get everyone in, choose your rules, then deal.</p>
-          </div>
-          <div className="room-code">
-            <span>ROOM CODE</span>
-            <b>MINT–FOX</b>
-            <button onClick={copyInvite}>{copied ? <Check size={18} /> : <Copy size={18} />}</button>
-          </div>
-        </header>
-
-        <div className="room-grid">
-          <section className="panel players-panel">
-            <div className="panel-title"><span><UsersRound size={20} /> Players</span><small>4 / 8</small></div>
-            <div className="player-list">
-              {people.map((person, index) => (
-                <div className="player-row" key={person.name}>
-                  <Avatar person={person} />
-                  <div><b>{person.name}</b><span>{index === 0 ? 'Host' : 'Ready to play'}</span></div>
-                  {index === 0 ? <Crown className="host-crown" size={18} /> : <span className="ready-check"><Check size={14} /></span>}
-                </div>
-              ))}
-            </div>
-            <button className="invite-button" onClick={copyInvite}><UserRoundPlus size={18} /> Invite another friend <Link size={15} /></button>
-          </section>
-
-          <section className="panel rules-panel">
-            <div className="panel-title"><span><Settings2 size={20} /> House rules</span><small>Saved for next time</small></div>
-            <div className="rule-control">
-              <label>Starting cards <span>Cards dealt face-down to each player</span></label>
-              <div className="segmented">
-                {[4, 6, 8, 10].map((size) => (
-                  <button className={handSize === size ? 'active' : ''} key={size} onClick={() => setHandSize(size)}>{size}</button>
-                ))}
-              </div>
-              <label className="custom-count">
-                <span>Other even starting amount</span>
-                <select
-                  aria-label="Starting card count"
-                  value={handSize}
-                  onChange={(event) => setHandSize(Number(event.target.value))}
-                >
-                  {[2, 4, 6, 8, 10, 12].map((size) => <option key={size} value={size}>{size} cards</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="rule-line">
-              <span className="rule-icon"><EyeOff size={19} /></span>
-              <div><b>Pre-game peek</b><span>No one sees their cards before play begins</span></div>
-              <span className="off-pill">OFF</span>
-            </div>
-            <div className="rule-line">
-              <span className="rule-icon"><Clock3 size={19} /></span>
-              <div><b>Turn timer</b><span>Keep the game moving</span></div>
-              <select aria-label="Turn timer" defaultValue="60"><option value="off">Off</option><option value="30">30 sec</option><option value="60">60 sec</option></select>
-            </div>
-            <button className="advanced-button" onClick={() => setAdvanced(!advanced)}>Card powers & scoring <ChevronRight className={advanced ? 'rotate' : ''} size={17} /></button>
-            {advanced && (
-              <div className="advanced-copy">
-                <CircleHelp size={16} /> 7/8 peek at your card; 9/10 peek at another player; J skips; Q and black K swap.
-              </div>
-            )}
-          </section>
-        </div>
-
-        <div className="room-footer">
-          <div><ShieldCheck size={18} /><span>Only the host can start the game</span></div>
-          <button className="button button--green button--large" onClick={onStart}>Deal {handSize} cards <Sparkles size={17} /></button>
-        </div>
       </section>
     </main>
   )
@@ -935,17 +826,67 @@ function Stats({ onBack }: { onBack: () => void }) {
   )
 }
 
+type RoomEntry = { roomCode: string; playerName: string }
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
-  const [handSize, setHandSize] = useState(6)
   const [statsReturn, setStatsReturn] = useState<Exclude<Screen, 'stats'>>('home')
+  const [room, setRoom] = useState<RoomEntry | null>(() => {
+    const code = roomCodeFromPath(window.location.pathname)
+    const session = code ? savedSession(code) : null
+    return code && session ? { roomCode: code, playerName: session.playerName } : null
+  })
+  const [dialog, setDialog] = useState<{ mode: EntryMode; code?: string; error?: string | null } | null>(() => {
+    const code = roomCodeFromPath(window.location.pathname)
+    return code && !savedSession(code) ? { mode: 'join', code } : null
+  })
+  const [notice, setNotice] = useState<string | null>(null)
+
+  // Keep the address bar in sync so the URL is always a shareable invite.
+  useEffect(() => {
+    const path = room ? `/room/${room.roomCode}` : dialog?.code ? `/room/${dialog.code}` : '/'
+    if (window.location.pathname !== path) window.history.replaceState(null, '', path)
+  }, [room, dialog])
+
+  const exitRoom = useCallback((message: string | null, reopenJoin: boolean) => {
+    setRoom((current) => {
+      if (reopenJoin && current) setDialog({ mode: 'join', code: current.roomCode, error: message })
+      return null
+    })
+    setNotice(reopenJoin ? null : message)
+  }, [])
+
   const openStats = (from: Exclude<Screen, 'stats'>) => {
     setStatsReturn(from)
     setScreen('stats')
   }
 
-  if (screen === 'home') return <Home onCreate={() => setScreen('room')} onStats={() => openStats('home')} />
-  if (screen === 'room') return <Room handSize={handSize} setHandSize={setHandSize} onBack={() => setScreen('home')} onStart={() => setScreen('game')} />
+  if (room) return <Lobby key={room.roomCode} roomCode={room.roomCode} playerName={room.playerName} onExit={exitRoom} />
   if (screen === 'stats') return <Stats onBack={() => setScreen(statsReturn)} />
-  return <Game handSize={handSize} onExit={() => setScreen('room')} onStats={() => openStats('game')} />
+  if (screen === 'demo') return <Game handSize={6} onExit={() => setScreen('home')} onStats={() => openStats('demo')} />
+
+  return (
+    <>
+      <Home
+        notice={notice}
+        onCreate={() => { setNotice(null); setDialog({ mode: 'create' }) }}
+        onJoin={() => { setNotice(null); setDialog({ mode: 'join' }) }}
+        onDemo={() => setScreen('demo')}
+        onStats={() => openStats('home')}
+      />
+      {dialog && (
+        <EntryDialog
+          key={`${dialog.mode}-${dialog.code ?? ''}-${dialog.error ?? ''}`}
+          mode={dialog.mode}
+          initialCode={dialog.code}
+          error={dialog.error ?? null}
+          onClose={() => setDialog(null)}
+          onEnter={(roomCode, playerName) => {
+            setDialog(null)
+            setRoom({ roomCode, playerName })
+          }}
+        />
+      )}
+    </>
+  )
 }

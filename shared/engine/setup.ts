@@ -62,12 +62,14 @@ export interface HighCardDraw {
  */
 export function highCardDraw(playerIds: readonly PlayerId[], rng: Rng): HighCardDraw {
   if (playerIds.length < 1) throw new Error('High-card draw needs at least one player.')
-  let deck = shuffle(buildDecks(1), rng)
+  // Separate IDs so these public cards can never be confused with the game deck.
+  const freshDeck = () => shuffle(buildDecks(1).map((card) => ({ ...card, id: `high-${card.id}` })), rng)
+  let deck = freshDeck()
   let contenders = [...playerIds]
   const rounds: HighCardDraw['rounds'] = []
   while (true) {
     const draws = contenders.map((playerId) => {
-      if (deck.length === 0) deck = shuffle(buildDecks(1), rng)
+      if (deck.length === 0) deck = freshDeck()
       return { playerId, card: deck.shift() as Card }
     })
     rounds.push(draws)

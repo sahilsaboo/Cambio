@@ -23,7 +23,7 @@ function hiddenCardIds(state: GameState, viewerId: string | null): string[] {
 function expectNoLeaks(state: GameState): void {
   for (const viewerId of [...state.seatOrder, null]) {
     const json = JSON.stringify(viewFor(state, viewerId))
-    for (const id of hiddenCardIds(state, viewerId)) expect(json).not.toContain(id)
+    for (const id of hiddenCardIds(state, viewerId)) expect(json).not.toContain(`"${id}"`)
   }
 }
 

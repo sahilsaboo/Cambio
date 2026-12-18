@@ -10,9 +10,10 @@ export function errorResponse(status: number, code: string, message: string): Re
   return json({ error: { code, message } }, { status })
 }
 
+/** Room codes are exactly four letters. Accepts any case and ignores spaces or dashes. */
 export function normalizeRoomCode(input: string): string | null {
-  const code = input.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
-  return code.length >= 4 && code.length <= 12 ? code : null
+  const code = input.trim().toUpperCase().replace(/[^A-Z]/g, '')
+  return code.length === ROOM_CODE_LENGTH ? code : null
 }
 
 export function normalizePlayerName(input: string): string | null {
@@ -24,10 +25,19 @@ export function playerNameKey(name: string): string {
   return name.normalize('NFKC').toLocaleLowerCase('en-US')
 }
 
+export const ROOM_CODE_LENGTH = 4
+/** Consonants only: no vowels means codes never spell real (or rude) words, and no I/O vs 1/0 confusion. */
+const ROOM_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ'
+
 export function createRoomCode(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const bytes = crypto.getRandomValues(new Uint8Array(6))
-  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('')
+  // 20 letters: reject bytes >= 240 so every letter is equally likely.
+  const letters: string[] = []
+  while (letters.length < ROOM_CODE_LENGTH) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(8))) {
+      if (byte < 240 && letters.length < ROOM_CODE_LENGTH) letters.push(ROOM_CODE_ALPHABET[byte % ROOM_CODE_ALPHABET.length])
+    }
+  }
+  return letters.join('')
 }
 
 export function randomToken(): string {

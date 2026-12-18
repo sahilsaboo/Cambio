@@ -2,7 +2,7 @@
 
 Cloudflare Worker + Durable Objects transport for synchronous Cambio rooms. Each room code maps to one SQLite-backed Durable Object, giving commands a single serialized authority for turn validation and matching races.
 
-The frontend can remain on Vercel. Completed game, series, and rivalry records belong in Supabase; this service owns only live room state and a bounded reconnect event log.
+The frontend can remain on Vercel. Completed game, series, and rivalry records belong in Supabase; this service owns only live room state.
 
 ## Local development
 
@@ -34,76 +34,66 @@ Content-Type: application/json
 {"playerName":"Sahil"}
 ```
 
-An optional `roomCode` may be supplied. The response includes a stable local `resumeToken` and a single-use, 60-second `socketTicket`.
+The server picks a random 4-letter code from consonants only (`BCDFGHJKLMNPQRSTVWXZ`, 160,000 codes), so codes never spell words. It retries on collision, and a room idle for 12 hours with nobody connected can be replaced. The response includes a stable local `resumeToken` and a single-use, 60-second `socketTicket`.
 
 ### Join or resume
 
 ```http
-POST /api/rooms/MINTFOX/join
+POST /api/rooms/BKQZ/join
 Content-Type: application/json
 
 {"playerName":"Mia","resumeToken":"optional token from localStorage"}
 ```
 
-Identity is intentionally name-based, not authenticated. A resume token prevents accidental collisions on devices that already have one, but names are not a security boundary.
+Identity is intentionally name-based, not authenticated. A name already in the room can only be reclaimed without its resume token while its owner is disconnected (for example, rejoining from a new device). Names are not a security boundary.
 
 ### Connect
 
 ```text
-wss://<worker>/api/rooms/MINTFOX/socket?ticket=<single-use-ticket>&clientId=<uuid>
+wss://<worker>/api/rooms/BKQZ/socket?ticket=<single-use-ticket>&clientId=<uuid>
 ```
 
 On connection the server sends `session.ready` with a complete public snapshot. Store the `resumeToken` locally, never in the URL. Only the short-lived socket ticket appears in the WebSocket URL.
 
 ## Command protocol
 
-Every client command includes a unique `commandId`. State-changing commands also include the last observed `expectedSequence`:
+Message types live in [`shared/protocol.ts`](../shared/protocol.ts), shared with the browser. Every client command includes a unique `commandId`:
 
 ```json
-{
-  "type": "room.set-ready",
-  "commandId": "01K...",
-  "ready": true
-}
+{ "type": "game.action", "commandId": "01K...", "action": { "type": "match", "windowId": 8, "target": { "playerId": "...", "slotId": "s2" } } }
 ```
 
-```json
-{
-  "type": "match.claim",
-  "commandId": "01K...",
-  "expectedSequence": 42,
-  "matchingWindowSequence": 8,
-  "targetPlayerId": "...",
-  "targetSlotId": "top-2"
-}
-```
+| Command | Who | Purpose |
+| --- | --- | --- |
+| `room.set-ready` | any player | Ready up between games |
+| `room.update-settings` | host | Hand size and deck count, between games |
+| `room.start-game` | host | Needs 2–6 players, all connected and ready |
+| `room.leave` | any player | Leave between games; the host role passes on if needed |
+| `room.remove-player` | host | Remove another player between games; their socket closes with code 4001 |
+| `game.action` | any player | Draw, swap, powers, match, give, place, Cambio, Done |
+| `host.decide` | host | `forfeit-turn`, `skip-while-away`, `resolve-pending`, or `remove` a disconnected player |
+| `sync` / `heartbeat` | any player | Fresh snapshot / keepalive |
 
-- Processed command IDs are retained in a bounded receipt cache, so retries are idempotent.
-- Public state changes receive monotonically increasing sequence numbers.
-- `sync` with `afterSequence` replays the bounded event log, or sends a full snapshot when the client is too far behind.
-- Stale commands are rejected with `STALE_STATE`; the client must sync before retrying.
-- WebSockets use Cloudflare's hibernation API. Socket attachments retain the player/client association across object eviction.
+- The acting player always comes from the authenticated socket. Actions are rebuilt from known fields only, so a client cannot name another actor or send card faces.
+- After every accepted change, each socket receives `room.update` with the events it may see and its own snapshot. Clients render from the snapshot and use events for animations and toasts.
+- Processed command IDs are kept in a bounded receipt cache, so retries are acknowledged without being re-applied. Errors echo the `commandId`, even for malformed messages.
+- `sync` returns a full snapshot. Reconnecting clients should sync after every socket open.
 
-## Atomic matching
+## Rules and serialization
 
-All messages enter one per-room promise queue. `match.claim` checks the explicit matching-window sequence and target reservation before calling the authoritative rules adapter. The adapter and target reservation complete inside that same serialized operation, so two simultaneous claims cannot both win.
-
-`src/game-engine-adapter.ts` currently rejects gameplay with `RULES_ENGINE_NOT_READY`. The rules engine now lives in `../shared/engine` (`applyGameCommand`, `viewFor`, `eventsFor`); wire it into these functions before enabling real games:
-
-- `applyGameAction`
-- `applyMatchClaim`
-- `resolvePrivateReveal`
-
-This fail-closed boundary is intentional: the transport must never accept client-supplied card identities or treat the browser as the rules authority.
+- `src/room-core.ts` holds the room rules (lobby, start, host decisions, disconnect automation) as pure functions with unit tests. `src/room.ts` is the Durable Object: sockets, persistence, and fan-out.
+- Card rules come from the shared engine in `../shared/engine`. The server is the only place that shuffles, deals, validates moves, resolves matches, and scores.
+- All messages and connection changes run through one per-room queue, so simultaneous match attempts are applied one at a time. The first valid claim wins; a later claim on the same card finds it gone.
+- Disconnected players are handled automatically where the rules allow it: they count as Done in the end-of-round window, the host role passes to the next connected player clockwise, and players set to `skip-while-away` have their turns forfeited and pending cards resolved until they reconnect.
 
 ## Private information
 
-Public events and snapshots must contain only information every player may see. A validated 7/8, 9/10, or black-King reveal returns `private.reveal` only on the acting player's socket. Those card identities are neither persisted in the public event log nor broadcast to the room.
+The stored game state contains every card face and is never sent directly. Each socket gets `viewFor(game, playerId)`, which reports face-down positions only as occupied or empty. Private events (a drawn card, a peek result, black-King cards) are delivered only to the acting player and are not persisted.
 
 ## Production notes
 
 - Configure the production frontend and preview URLs in `ALLOWED_ORIGINS`.
 - Keep the rules reducer deterministic and free of network I/O.
-- Submit a completed result to Supabase from a server-side trusted integration, using a unique game ID for idempotency.
-- The in-object event and command logs are bounded to 512 entries. Persistent match history belongs in Supabase.
-- Reconnect after every socket close and issue `sync` using the last applied sequence.
+- Submit a completed result to Supabase from a server-side trusted integration, using the game ID (`<ROOM>-<n>`) for idempotency. Not yet wired.
+- The command receipt cache is bounded to 512 entries. Persistent match history belongs in Supabase.
+- Reconnect after every socket close and issue `sync`.

@@ -8,8 +8,12 @@ The current game rules and unresolved decisions are maintained in [RULES.md](./R
 
 ```bash
 npm install
-npm run dev
+npm run dev            # app on http://localhost:5173
+cd server && npm install && npm run dev   # realtime server on http://localhost:8787
+npm test               # engine and room-rule tests
 ```
+
+The app talks to the realtime server at `VITE_REALTIME_URL` (default `http://localhost:8787`).
 
 The production bundle is created with `npm run build`.
 
@@ -17,7 +21,8 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 
 ## Included in the prototype
 
-- Private room flow with a shareable invite code
+- Live lobby on the realtime server: 4-letter room codes, join by code or invite link (`/room/ABCD`), ready-up, host settings, host removal, leave, and automatic rejoin after refresh
+- Offline practice table (the original local prototype) linked from the home page
 - Configurable even starting hand size (2–12, with 4/6/8/10 shortcuts)
 - Pre-game peek disabled as a room rule
 - Responsive interactive game table with stable two-row card positions
@@ -31,7 +36,7 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 - Supabase game, match, and rivalry tracking under `supabase/`
 - Personal and head-to-head win history interface
 
-The browser experience remains a local prototype while the new authoritative transport and persistence packages are connected to it. The stats screen still displays sample data until a Supabase project is configured.
+The lobby runs on the authoritative server. The live game table is the next step; until then, a started game shows as in progress in the lobby. The stats screen still displays sample data until a Supabase project is configured.
 
 ## Interface requirements
 
