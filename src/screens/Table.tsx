@@ -184,7 +184,8 @@ export function Table({
         </div>
       </nav>
 
-      <section className="game-table">
+      {/* The opponent count lets phone CSS shrink seats only when 5–6 players crowd the top row. */}
+      <section className={`game-table game-table--opponents-${opponents.length}`}>
         {opponents.map((id, index) => {
           const player = view.players.find((candidate) => candidate.id === id)
           if (!player) return null
