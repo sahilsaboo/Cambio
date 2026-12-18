@@ -375,11 +375,15 @@ function kingDecide(ctx: Context, actorId: PlayerId, swap: boolean): Failure {
   if (error) return error
   const power = ctx.state.turn.power as Extract<GameState['turn']['power'], { type: 'black-king' }>
   if (!power.selection) return fail('INVALID_STAGE', 'Choose two cards to look at first.')
-  if (swap) {
-    const [first, second] = power.selection
-    swapCards(filledSlot(ctx, first) as Slot, filledSlot(ctx, second) as Slot)
-  }
-  ctx.emit({ type: 'king-resolved', playerId: actorId, swapped: swap })
+  const [first, second] = power.selection
+  if (swap) swapCards(filledSlot(ctx, first) as Slot, filledSlot(ctx, second) as Slot)
+  ctx.emit({
+    type: 'king-resolved',
+    playerId: actorId,
+    swapped: swap,
+    first: { playerId: first.playerId, slotId: first.slotId },
+    second: { playerId: second.playerId, slotId: second.slotId },
+  })
   return endTurn(ctx)
 }
 

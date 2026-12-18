@@ -455,3 +455,9 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .howto-section li { color: var(--ink); font-size: 12.5px; line-height: 1.5; }
 .howto-section .drawer-rule { min-height: 44px; }
 .howto-section .drawer-rule + ul { margin-top: 12px; }
+
+/* Power targets: a brief glow for everyone, and a lasting note on your own card */
+.card-slot { position: relative; }
+.card-slot--targeted .playing-card { animation: targetGlow 1s ease-in-out 4; }
+@keyframes targetGlow { 50% { box-shadow: 0 0 0 4px rgba(232, 101, 67, .75), 0 8px 18px rgba(6, 26, 20, .3); } }
+.card-mark { position: absolute; z-index: 2; left: 50%; bottom: -7px; transform: translateX(-50%); max-width: 74px; padding: 2px 5px; border-radius: 4px; background: #f7f0e3; color: #9a3a20; box-shadow: 0 2px 6px rgba(0,0,0,.25); font-size: 7.5px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

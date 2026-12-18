@@ -9,6 +9,7 @@ import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
 import { PlayingCard } from '../ui/PlayingCard'
 import { cardName, opponentsInOrder, promptFor, revealKey, seatPositions, type Reveal, type SeatPosition } from './tableText'
+import { markText, type PowerMark } from './usePowerMarks'
 
 type Selection = { key: string; refs: CardRef[] }
 
@@ -19,6 +20,8 @@ export function Table({
   snapshot,
   playerId,
   reveals,
+  powerMarks,
+  powerGlows,
   message,
   activity,
   connectionProblem,
@@ -30,6 +33,10 @@ export function Table({
   playerId: PlayerId
   /** Cards briefly face-up for this player: private peeks and public match attempts. */
   reveals: Record<string, Reveal>
+  /** Lasting notes on positions another player's power touched (shown on your own board). */
+  powerMarks: Record<string, PowerMark>
+  /** Positions a power just targeted; they glow briefly for everyone. */
+  powerGlows: Record<string, number>
   /** Latest table event or error, shown in place of the prompt for a few seconds. */
   message: string | null
   /** Most recent table events, oldest first. */
@@ -175,6 +182,7 @@ export function Table({
               view={view}
               online={connected(id)}
               isSelected={(ref) => isSelected(ref) || isArmed(ref)}
+              isGlowing={(ref) => revealKey(ref) in powerGlows}
               faceAt={faceAt}
               cardAction={cardAction}
             />
@@ -309,7 +317,14 @@ export function Table({
                 const face = faceAt(playerId, slot)
                 const onClick = cardAction(playerId, slot)
                 return (
-                  <span className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'}`} key={slot.id} style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}>
+                  <span
+                    className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${revealKey(ref) in powerGlows ? 'card-slot--targeted' : ''}`}
+                    key={slot.id}
+                    style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}
+                  >
+                    {slot.hasCard && powerMarks[revealKey(ref)] && (
+                      <span className="card-mark">{markText(powerMarks[revealKey(ref)], nameOf)}</span>
+                    )}
                     {slot.hasCard && (
                       <PlayingCard
                         hidden={!face}
@@ -375,6 +390,7 @@ function Seat({
   view,
   online,
   isSelected,
+  isGlowing,
   faceAt,
   cardAction,
 }: {
@@ -385,6 +401,7 @@ function Seat({
   view: GameView
   online: boolean
   isSelected: (ref: CardRef) => boolean
+  isGlowing: (ref: CardRef) => boolean
   faceAt: (owner: PlayerId, slot: SlotView) => Card | null
   cardAction: (owner: PlayerId, slot: SlotView) => (() => void) | undefined
 }) {
@@ -407,7 +424,11 @@ function Seat({
           const ref = { playerId: player.id, slotId: slot.id }
           const face = faceAt(player.id, slot)
           return (
-            <span className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'}`} key={slot.id} style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}>
+            <span
+              className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${isGlowing(ref) ? 'card-slot--targeted' : ''}`}
+              key={slot.id}
+              style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}
+            >
               {slot.hasCard && (
                 <PlayingCard
                   card={face ?? undefined}

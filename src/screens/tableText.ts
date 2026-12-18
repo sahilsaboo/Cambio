@@ -121,6 +121,7 @@ export function slotsTouched(event: RoomEvent): CardRef[] {
   switch (event.type) {
     case 'card-swapped': return [{ playerId: event.playerId, slotId: event.slotId }]
     case 'queen-swapped': return [event.first, event.second]
+    case 'king-resolved': return event.swapped ? [event.first, event.second] : []
     case 'card-given': return [{ playerId: event.giverId, slotId: event.slotId }]
     case 'card-placed': return [{ playerId: event.playerId, slotId: event.slotId }]
     case 'match-attempted': return event.correct ? [event.target] : []

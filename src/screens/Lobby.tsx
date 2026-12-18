@@ -28,6 +28,7 @@ import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
 import { Table } from './Table'
 import { belongsInLog, describeEvent, revealKey, slotsTouched, type Reveal } from './tableText'
+import { usePowerMarks } from './usePowerMarks'
 
 const PEEK_REVEAL_MS = 5000
 const MATCH_REVEAL_MS = 2500
@@ -50,6 +51,8 @@ export function Lobby({
   const [message, setMessage] = useState<TableMessage | null>(null)
   const [recentEvents, setRecentEvents] = useState<RoomEvent[]>([])
   const messageCounter = useRef(0)
+  const powerMarks = usePowerMarks()
+  const handlePowerEvents = powerMarks.handleEvents
 
   const showMessage = useCallback((next: Omit<TableMessage, 'id'>) => {
     messageCounter.current += 1
@@ -78,9 +81,10 @@ export function Lobby({
       }
       return next
     })
+    handlePowerEvents(events)
     setRecentEvents((current) => [...current, ...events.filter(belongsInLog)].slice(-40))
     showMessage({ events })
-  }, [showMessage])
+  }, [showMessage, handlePowerEvents])
 
   const { status, statusMessage, playerId, snapshot, send } = useRoom(roomCode, playerName, onEvents)
   const [copied, setCopied] = useState(false)
@@ -152,6 +156,8 @@ export function Lobby({
         snapshot={snapshot}
         playerId={playerId}
         reveals={reveals}
+        powerMarks={powerMarks.marks}
+        powerGlows={powerMarks.glows}
         message={text}
         activity={recentEvents
           .map((event) => describeEvent(event, nameOf, playerId))

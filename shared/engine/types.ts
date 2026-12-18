@@ -182,7 +182,7 @@ export type GameEventBody =
   | { type: 'queen-swapped'; playerId: PlayerId; first: CardRef; second: CardRef }
   | { type: 'king-selected'; playerId: PlayerId; first: CardRef; second: CardRef }
   | { type: 'king-result'; cards: Array<CardRef & { card: Card }> }
-  | { type: 'king-resolved'; playerId: PlayerId; swapped: boolean }
+  | { type: 'king-resolved'; playerId: PlayerId; swapped: boolean; first: CardRef; second: CardRef }
   | { type: 'power-skipped'; playerId: PlayerId }
   | { type: 'power-selection-reset'; playerId: PlayerId }
   | { type: 'match-attempted'; playerId: PlayerId; target: CardRef; card: Card; correct: boolean }
