@@ -473,7 +473,6 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .round-result .result-note { margin: -8px 0 16px; color: var(--muted); font-size: 12px; }
 .result-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .result-actions .button { flex: 1 1 auto; justify-content: center; }
-.room-footer .deal-countdown { color: var(--green); font-weight: 700; }
 @media (max-width: 650px) {
   .turn-status { flex-wrap: wrap; justify-content: center; row-gap: 2px; }
   .turn-status .series-score { flex-basis: 100%; padding-left: 0; border-left: 0; text-align: center; }
