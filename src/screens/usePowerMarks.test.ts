@@ -32,12 +32,22 @@ describe('power marks', () => {
     expect(kept['a:s0'].kind).toBe('looked')
   })
 
-  it('clears a player’s marks when their turn starts or the position changes', () => {
+  it('keeps a mark through the owner’s next turn, then clears it', () => {
+    const marks = nextMarks({}, [
+      all({ type: 'card-peeked', playerId: 'b', target: { playerId: 'a', slotId: 's1' } }),
+      all({ type: 'card-peeked', playerId: 'b', target: { playerId: 'c', slotId: 's1' } }),
+      // a's turn starts right after b's peek: the mark must still be visible during it
+      all({ type: 'turn-started', playerId: 'a', turnNumber: 4 }),
+    ])
+    expect(Object.keys(marks)).toEqual(['a:s1', 'c:s1'])
+    expect(Object.keys(nextMarks(marks, [all({ type: 'turn-started', playerId: 'c', turnNumber: 5 })]))).toEqual(['c:s1'])
+  })
+
+  it('clears a mark when the position changes', () => {
     const marks = nextMarks({}, [
       all({ type: 'card-peeked', playerId: 'b', target: { playerId: 'a', slotId: 's1' } }),
       all({ type: 'card-peeked', playerId: 'b', target: { playerId: 'c', slotId: 's1' } }),
     ])
-    expect(Object.keys(nextMarks(marks, [all({ type: 'turn-started', playerId: 'a', turnNumber: 4 })]))).toEqual(['c:s1'])
     expect(Object.keys(nextMarks(marks, [all({ type: 'card-swapped', playerId: 'c', slotId: 's1', discarded: { id: 'x', value: '2', suit: '♠' } })]))).toEqual(['a:s1'])
   })
 

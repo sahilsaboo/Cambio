@@ -4,8 +4,9 @@
  * - Glow: every player briefly sees the targeted cards of a peek, Queen swap, or
  *   black-King look/swap.
  * - Mark: a lasting note on the touched position ("Mia peeked", "Swapped by Mia")
- *   that stays until that card's owner starts their next turn, or the position
- *   changes again. The table shows marks only on the viewer's own board.
+ *   that stays through the card owner's next turn (often the very next turn),
+ *   or until the position changes again. The table shows marks only on the
+ *   viewer's own board.
  */
 
 import { useCallback, useRef, useState } from 'react'
@@ -21,6 +22,8 @@ export interface PowerMark {
   actorId: PlayerId
   ownerId: PlayerId
   kind: PowerMarkKind
+  /** Set once the owner's next turn has started; the mark clears when the following turn starts. */
+  ownerTurnStarted?: boolean
 }
 
 export function usePowerMarks() {
@@ -54,7 +57,10 @@ export function nextMarks(current: Record<string, PowerMark>, events: RoomEvent[
     // A position that changes again no longer holds the marked card.
     for (const ref of slotsTouched(event)) delete next[revealKey(ref)]
     if (event.type === 'turn-started') {
-      for (const [key, entry] of Object.entries(next)) if (entry.ownerId === event.playerId) delete next[key]
+      for (const [key, entry] of Object.entries(next)) {
+        if (entry.ownerId === event.playerId) next[key] = { ...entry, ownerTurnStarted: true }
+        else if (entry.ownerTurnStarted) delete next[key]
+      }
     }
     const power = markOf(event)
     if (!power) continue
