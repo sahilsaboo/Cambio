@@ -512,3 +512,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 @media (max-width: 650px) {
   .deal-number { width: 96px; height: 96px; font-size: 60px; }
 }
+/* Swapped-in card: a brief gold glow and a lasting "New" tag on another player's board (gold like the active-turn ring, so it reads apart from coral power targets) */
+.card-slot--swapped-in .playing-card { animation: swapGlow 1s ease-in-out 4; }
+@keyframes swapGlow { 50% { box-shadow: 0 0 0 4px rgba(238, 188, 86, .9), 0 0 16px rgba(238, 188, 86, .55); } }
+.card-mark--new { background: #eebc56; color: #10372b; letter-spacing: .04em; text-transform: uppercase; }
