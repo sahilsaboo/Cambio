@@ -224,9 +224,17 @@ function route(room: StoredRoom, actorId: PlayerId, command: StateCommand, ctx: 
           trackCompletion(room, room.series)
           return [{ audience: 'all', type: 'series-update', change: 'complete', playerId: room.series.winnerId! }]
         }
-        room.series = proposeExtension(series, command.bestOf)
-        track(room, offerExtensionCall(ids(room), room.series))
-        return [{ audience: 'all', type: 'series-update', change: 'proposed' }]
+        const proposed = proposeExtension(series, command.bestOf)
+        room.series = proposed
+        track(room, offerExtensionCall(ids(room), proposed))
+        const events: RoomEvent[] = [{ audience: 'all', type: 'series-update', change: 'proposed' }]
+        // Proposing is the host's yes. Otherwise the series sits waiting on a vote the host thinks they already gave.
+        if (proposed.playerIds.includes(actorId)) {
+          room.series = voteOnExtension(proposed, actorId, true)
+          track(room, voteCall(ids(room), proposed, proposed.extension!.sequence, nameOf(room)(actorId), true))
+          events.push(...seriesChange(proposed, room.series))
+        }
+        return events
       })
     }
 
@@ -309,7 +317,7 @@ function removeFromRoom(room: StoredRoom, playerId: PlayerId, removedByHost: boo
 function startProblem(room: StoredRoom, connected: ReadonlySet<PlayerId>): { code: string; message: string } | null {
   if (room.phase === 'playing') return { code: 'INVALID_PHASE', message: 'A game is already in progress.' }
   if (room.series?.status === 'extension-pending') {
-    return { code: 'SERIES_DECISION_PENDING', message: 'Someone reached the series target. Extend or end the series first.' }
+    return { code: 'SERIES_DECISION_PENDING', message: seriesDecisionWait(room, room.series) }
   }
   if (room.players.length < MIN_PLAYERS) return { code: 'NOT_ENOUGH_PLAYERS', message: `At least ${MIN_PLAYERS} players are needed.` }
   const notReady = room.players.filter((player) => !player.ready || !connected.has(player.id))
@@ -319,6 +327,14 @@ function startProblem(room: StoredRoom, connected: ReadonlySet<PlayerId>): { cod
   const invalid = validateGameConfig(room.players.length, room.settings)
   if (invalid) return { code: 'INVALID_SETTINGS', message: invalid }
   return null
+}
+
+/** Names who the series is waiting on, so a blocked deal says what to do next. */
+function seriesDecisionWait(room: StoredRoom, series: SeriesState): string {
+  const proposed = series.extension?.proposedBestOf
+  if (!proposed) return `Someone reached the series target. Waiting for ${nameOf(room)(room.hostPlayerId)} to extend or end the series.`
+  const voters = series.playerIds.filter((id) => !(id in series.extension!.votes)).map(nameOf(room))
+  return `Waiting for ${voters.join(', ')} to vote on extending to best of ${proposed}.`
 }
 
 function startGame(room: StoredRoom, isHost: boolean, ctx: CoreContext): CoreResult {
