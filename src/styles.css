@@ -171,7 +171,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .opponent-info > span, .your-label > span { display: flex; flex-direction: column; }
 .opponent-info b, .your-label b { font-size: 11px; }
 .opponent-info small, .your-label small { color: #85a198; font-size: 8px; }
-.card-board { display: grid; grid-template-columns: repeat(var(--card-columns), auto); grid-template-rows: repeat(2, auto); justify-content: center; gap: 5px; }
+.card-board { display: grid; grid-template-columns: repeat(var(--card-columns), auto); grid-template-rows: repeat(var(--card-rows, 2), auto); justify-content: center; gap: 5px; }
 .card-slot { display: block; line-height: 0; }
 .card-slot--empty { width: 57px; height: 78px; border: 1px dashed rgba(220, 235, 228, .3); border-radius: 5px; background: rgba(4, 29, 21, .12); }
 .empty-slot-target { width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: rgba(239, 190, 91, .08); color: #f0c260; display: grid; place-items: center; cursor: pointer; }

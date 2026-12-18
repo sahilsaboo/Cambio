@@ -9,7 +9,7 @@ import { useTurnAlert } from '../net/useTurnAlert'
 import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
 import { PlayingCard } from '../ui/PlayingCard'
-import { cardName, opponentsInOrder, promptFor, revealKey, seatPositions, type Reveal, type SeatPosition } from './tableText'
+import { boardLayout, cardName, opponentsInOrder, orientationFor, promptFor, revealKey, seatPositions, type Reveal, type SeatPosition } from './tableText'
 import { markText, type PowerMark } from './usePowerMarks'
 
 type Selection = { key: string; refs: CardRef[] }
@@ -428,7 +428,8 @@ function Seat({
   faceAt: (owner: PlayerId, slot: SlotView) => Card | null
   cardAction: (owner: PlayerId, slot: SlotView) => (() => void) | undefined
 }) {
-  const columns = Math.max(1, ...player.slots.map((slot) => slot.column + 1))
+  // Turned to match where this player sits, so each card keeps one spot on the shared table.
+  const layout = boardLayout(orientationFor(position), Math.max(1, ...player.slots.map((slot) => slot.column + 1)))
   const active = view.currentPlayerId === player.id
   const status = [
     `${player.cardCount} cards`,
@@ -442,7 +443,7 @@ function Seat({
   return (
     <div className={`opponent opponent--${position} ${!online ? 'opponent--skipped' : ''} ${active ? 'opponent--active' : ''}`}>
       <div className="opponent-info"><Avatar person={person} small /><span><b>{name}</b><small>{status}</small></span></div>
-      <div className="opponent-hand card-board" style={{ '--card-columns': columns } as CSSProperties}>
+      <div className="opponent-hand card-board" style={{ '--card-columns': layout.columns, '--card-rows': layout.rows } as CSSProperties}>
         {player.slots.map((slot) => {
           const ref = { playerId: player.id, slotId: slot.id }
           const face = faceAt(player.id, slot)
@@ -450,7 +451,7 @@ function Seat({
             <span
               className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${isGlowing(ref) ? 'card-slot--targeted' : ''}`}
               key={slot.id}
-              style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}
+              style={layout.cell(slot)}
             >
               {slot.hasCard && (
                 <PlayingCard

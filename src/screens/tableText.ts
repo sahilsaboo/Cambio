@@ -31,6 +31,44 @@ export function seatPositions(opponentCount: number): SeatPosition[] {
   }
 }
 
+/**
+ * How an opponent's board is turned on your screen, so every card keeps one
+ * spot on the shared table. Players across from you are turned 180°; players
+ * on your left or right are turned a quarter so their top row faces the center.
+ */
+export type BoardOrientation = 'across' | 'left' | 'right'
+
+export function orientationFor(position: SeatPosition): BoardOrientation {
+  if (position === 'left') return 'left'
+  if (position === 'right') return 'right'
+  return 'across'
+}
+
+export interface BoardLayout {
+  /** Grid size as displayed. */
+  columns: number
+  rows: number
+  /** 1-based grid cell for one of the owner's positions. */
+  cell: (slot: { row: 0 | 1; column: number }) => { gridRow: number; gridColumn: number }
+}
+
+/**
+ * Maps the owner's two-row board (row 0 is their top row) onto your view.
+ * Example: across the table, their top-left card appears at your bottom-right.
+ */
+export function boardLayout(orientation: BoardOrientation, ownerColumns: number): BoardLayout {
+  const columns = Math.max(1, ownerColumns)
+  if (orientation === 'across') {
+    return { columns, rows: 2, cell: ({ row, column }) => ({ gridRow: 2 - row, gridColumn: columns - column }) }
+  }
+  if (orientation === 'left') {
+    // Facing right: their top row is nearest the center (right), their first column at the top.
+    return { columns: 2, rows: columns, cell: ({ row, column }) => ({ gridRow: column + 1, gridColumn: 2 - row }) }
+  }
+  // Facing left: their top row is nearest the center (left), their first column at the bottom.
+  return { columns: 2, rows: columns, cell: ({ row, column }) => ({ gridRow: columns - column, gridColumn: row + 1 }) }
+}
+
 /** Seats in clockwise order starting with the player after `viewerId`. */
 export function opponentsInOrder(seatOrder: readonly PlayerId[], viewerId: PlayerId): PlayerId[] {
   const index = seatOrder.indexOf(viewerId)
