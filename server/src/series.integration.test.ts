@@ -8,7 +8,7 @@ import { createSeededRng, type Card } from '../../shared/engine/cards'
 import type { PlayerId } from '../../shared/engine/types'
 import type { ClientCommand } from '../../shared/protocol'
 import { createTrackingDb, rpc } from '../../supabase/tests/db'
-import { addPlayer, applyClientCommand, applyConnectionChange, createRoom, snapshotFor } from './room-core'
+import { addPlayer, applyClientCommand, applyConnectionChange, createRoom, runAutoStart, snapshotFor } from './room-core'
 import { deliver } from './tracking'
 import type { StoredPlayer, StoredRoom } from './types'
 
@@ -41,6 +41,11 @@ const card = (value: Card['value'], index: number): Card => ({ id: `fixed-${valu
 function playGame(room: StoredRoom, winners: PlayerId[]) {
   for (const id of room.players.map((p) => p.id)) ok(room, id, { type: 'room.set-ready', ready: true })
   ok(room, room.hostPlayerId, { type: 'room.start-game' })
+  finishGame(room, winners)
+}
+
+/** Plays the dealt game to the end so that exactly `winners` finish with the lowest score. */
+function finishGame(room: StoredRoom, winners: PlayerId[]) {
   const game = room.game!
   for (const id of game.seatOrder) {
     game.players[id].slots.forEach((slot, index) => { slot.card = card(winners.includes(id) ? 'A' : 'Q', index) })
@@ -131,7 +136,6 @@ describe('series through the room', () => {
     expect(room.series?.status).toBe('extension-pending')
     expect(fails(room, 'b', { type: 'series.propose-extension', bestOf: 3 })).toBe('NOT_HOST')
     ok(room, 'a', { type: 'series.propose-extension', bestOf: 3 })
-    ok(room, 'a', { type: 'series.vote', accept: true })
     ok(room, 'b', { type: 'series.vote', accept: true })
     expect(room.series).toMatchObject({ status: 'active', bestOf: 3, targetWins: 2 })
     expect(room.bestOf).toBe(1)
@@ -150,7 +154,6 @@ describe('series through the room', () => {
     ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
     playGame(room, ['c'])
     ok(room, 'a', { type: 'series.propose-extension', bestOf: 3 })
-    ok(room, 'a', { type: 'series.vote', accept: true })
     ok(room, 'b', { type: 'series.vote', accept: false })
     expect(room.series).toMatchObject({ status: 'complete', winnerId: 'c' })
     await flush(room)
@@ -198,6 +201,144 @@ describe('series through the room', () => {
     expect(rows.find((row) => row.display_name === NAMES[removed])).toMatchObject({ is_winner: false, final_card_count: 4 })
     expect(await query(`select left_at is not null as left from public.match_players mp join public.players p on p.id = mp.player_id where p.display_name = '${NAMES[removed]}'`))
       .toEqual([{ left: true }])
+  })
+})
+
+describe('dealing the next game after a series decision', () => {
+  const readyAll = (room: StoredRoom) => {
+    for (const p of room.players) ok(room, p.id, { type: 'room.set-ready', ready: true })
+  }
+  /** Fires the auto-deal as if its alarm went off on time. */
+  const fireCountdown = (room: StoredRoom) => {
+    expect(room.autoStartAt).not.toBeNull()
+    return runAutoStart(room, { connected: new Set(connected), rng, now: room.autoStartAt! })
+  }
+  const extensionRows = () => query<{ sequence: number; proposed_best_of: number; status: string }>(
+    'select sequence, proposed_best_of, status from public.match_extensions',
+  )
+
+  // Playtest bug: the host proposed, the other player said yes, both readied, and nothing would deal.
+  it('counts the host’s proposal as their yes, so one more yes extends and auto-deals', async () => {
+    const room = newRoom(['a', 'b'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['a'])
+    ok(room, 'b', { type: 'room.set-ready', ready: true })
+    ok(room, 'a', { type: 'series.propose-extension', bestOf: 3 })
+    expect(room.series?.extension?.votes).toEqual({ a: true })
+    expect(fails(room, 'a', { type: 'series.vote', accept: true })).toBe('ALREADY_VOTED')
+    ok(room, 'a', { type: 'room.set-ready', ready: true })
+    expect(room.autoStartAt).toBeNull()
+
+    ok(room, 'b', { type: 'series.vote', accept: true })
+    expect(room.series).toMatchObject({ status: 'active', bestOf: 3, targetWins: 2 })
+    expect(snapshotFor(room, 'a', new Set(connected)).autoStartAt).toBe(room.autoStartAt)
+    expect(fireCountdown(room)).toMatchObject({ ok: true })
+    expect(room).toMatchObject({ phase: 'playing', gameNumber: 2 })
+    expect(room.series).toMatchObject({ number: 1, bestOf: 3 })
+
+    await flush(room)
+    expect(await extensionRows()).toEqual([{ sequence: 1, proposed_best_of: 3, status: 'accepted' }])
+    expect(await query('select status, current_best_of from public.matches')).toEqual([{ status: 'active', current_best_of: 3 }])
+  })
+
+  it('lets the host deal by hand once everyone is ready after an extension', () => {
+    const room = newRoom(['a', 'b'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['b'])
+    ok(room, 'a', { type: 'series.propose-extension', bestOf: 3 })
+    ok(room, 'b', { type: 'series.vote', accept: true })
+    readyAll(room)
+    ok(room, 'a', { type: 'room.start-game' })
+    expect(room).toMatchObject({ phase: 'playing', gameNumber: 2, autoStartAt: null })
+  })
+
+  it('still waits for every other player’s vote', async () => {
+    const room = newRoom(['a', 'b', 'c'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['c'])
+    readyAll(room)
+    ok(room, 'a', { type: 'series.propose-extension', bestOf: 3 })
+    ok(room, 'c', { type: 'series.vote', accept: true })
+    expect(room.series?.status).toBe('extension-pending')
+    expect(room.autoStartAt).toBeNull()
+    ok(room, 'b', { type: 'series.vote', accept: true })
+    expect(room.series?.status).toBe('active')
+    expect(fireCountdown(room)).toMatchObject({ ok: true })
+    await flush(room)
+    expect(await extensionRows()).toEqual([{ sequence: 1, proposed_best_of: 3, status: 'accepted' }])
+  })
+
+  it('extends at once when the host is the only other series player left', async () => {
+    const room = newRoom(['a', 'b', 'c'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['a'])
+    ok(room, 'c', { type: 'room.leave' })
+    connected = ['a', 'b']
+    ok(room, 'b', { type: 'room.leave' })
+    connected = ['a']
+    ok(room, 'a', { type: 'series.propose-extension', bestOf: 3 })
+    expect(room.series).toMatchObject({ status: 'active', bestOf: 3, playerIds: ['a'] })
+    await flush(room)
+    expect(await extensionRows()).toEqual([{ sequence: 1, proposed_best_of: 3, status: 'accepted' }])
+  })
+
+  it('does not vote for a host who is not in the series', async () => {
+    const room = newRoom(['a', 'b', 'c'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['c'])
+    addPlayer(room, player('d'))
+    // b and c are away when the host leaves, so the host role passes to d, who joined after the series began.
+    connected = ['a', 'd']
+    ok(room, 'a', { type: 'room.leave' })
+    connected = ['d']
+    expect(room.hostPlayerId).toBe('d')
+    ok(room, 'd', { type: 'series.propose-extension', bestOf: 3 })
+    expect(room.series?.extension?.votes).toEqual({})
+    ok(room, 'b', { type: 'series.vote', accept: true })
+    ok(room, 'c', { type: 'series.vote', accept: true })
+    expect(room.series).toMatchObject({ status: 'active', bestOf: 3 })
+    await flush(room)
+  })
+
+  it('auto-deals a new series after an extension is declined', () => {
+    const room = newRoom(['a', 'b'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['a'])
+    readyAll(room)
+    ok(room, 'a', { type: 'series.propose-extension', bestOf: 3 })
+    ok(room, 'b', { type: 'series.vote', accept: false })
+    expect(room.series).toMatchObject({ status: 'complete', winnerId: 'a' })
+    expect(fireCountdown(room)).toMatchObject({ ok: true })
+    expect(room.series).toMatchObject({ number: 2, bestOf: 1, status: 'active' })
+  })
+
+  it('auto-deals a new series after the host ends the series', () => {
+    const room = newRoom(['a', 'b'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['b'])
+    readyAll(room)
+    expect(room.autoStartAt).toBeNull()
+    ok(room, 'a', { type: 'series.end' })
+    expect(fireCountdown(room)).toMatchObject({ ok: true })
+    expect(room.series).toMatchObject({ number: 2, status: 'active' })
+  })
+
+  it('auto-deals after a tiebreak is won and the series is extended', () => {
+    const room = newRoom(['a', 'b', 'c'])
+    ok(room, 'a', { type: 'series.set-best-of', bestOf: 1 })
+    playGame(room, ['a', 'b'])
+    expect(room.series?.status).toBe('tiebreak')
+    // A tiebreak game deals like any other.
+    readyAll(room)
+    expect(fireCountdown(room)).toMatchObject({ ok: true })
+    finishGame(room, ['b'])
+    expect(room.series).toMatchObject({ status: 'extension-pending', leaderIds: ['b'] })
+    readyAll(room)
+    ok(room, 'a', { type: 'series.propose-extension', bestOf: 5 })
+    ok(room, 'b', { type: 'series.vote', accept: true })
+    ok(room, 'c', { type: 'series.vote', accept: true })
+    expect(room.series).toMatchObject({ status: 'active', bestOf: 5, targetWins: 3 })
+    expect(fireCountdown(room)).toMatchObject({ ok: true })
   })
 })
 

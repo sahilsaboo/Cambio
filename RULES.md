@@ -122,7 +122,7 @@ This is the living rules specification for this version of Cambio. Game behavior
 - New rooms start at best of 3. X is an odd number from 1 to 15.
 - Every winner of a game gets a game win, including tied winners.
 - If two or more players reach the target in the same game, the series goes to a tiebreak among them: it continues until exactly one of them wins a game. That player has reached the target.
-- When someone reaches the current target, the host either ends the series or proposes a longer best-of (shortcuts: +2 or +4). Every current player then votes. Any "no" ends the series with the leader as winner; a unanimous "yes" continues with the new length.
+- When someone reaches the current target, the host either ends the series or proposes a longer best-of (shortcuts: +2 or +4). Proposing counts as the host's "yes" (if the host is in the series); every other current player then votes. Any "no" ends the series with the leader as winner; a unanimous "yes" continues with the new length.
 - No new game starts while that decision is pending.
 - Changing X between games applies to the series in progress and can immediately start a tiebreak or extension decision. An extension applies only to that series; the next series uses the host's chosen X.
 - When a series ends, the next game starts a new series.

@@ -179,7 +179,7 @@ export function Lobby({
   const host = snapshot.players.find((player) => player.id === snapshot.hostPlayerId)
   const isHost = snapshot.hostPlayerId === playerId
   const inGame = snapshot.phase === 'playing'
-  const startProblem = startBlocker(snapshot)
+  const startProblem = startBlocker(snapshot, playerId)
 
   const updateSettings = (settings: GameConfig) => run({ type: 'room.update-settings', settings })
 
@@ -376,9 +376,20 @@ function DealCountdown({ at }: { at: number }) {
 }
 
 /** The first reason the host cannot start yet, or null. Mirrors the server's checks. */
-function startBlocker(snapshot: RoomSnapshot): string | null {
-  const { players, settings } = snapshot
-  if (snapshot.series?.status === 'extension-pending') return 'Someone reached the series target. Settle the series first.'
+function startBlocker(snapshot: RoomSnapshot, playerId: string): string | null {
+  const { players, settings, series } = snapshot
+  if (series?.status === 'extension-pending') {
+    // Name who has to act: a generic "settle the series" left players readied up and stuck.
+    const who = (id: string) => ({ name: id === playerId ? 'you' : nameIn(snapshot)(id) })
+    const proposed = series.extension?.proposedBestOf
+    if (!proposed) {
+      return snapshot.hostPlayerId === playerId
+        ? 'Someone reached the series target. Extend or end the series above.'
+        : `Someone reached the series target. Waiting for ${who(snapshot.hostPlayerId).name} to extend or end the series.`
+    }
+    const voters = series.standings.map((standing) => standing.playerId).filter((id) => !(id in series.extension!.votes))
+    return `Waiting for ${names(voters.map(who))} to vote on extending to best of ${proposed}.`
+  }
   if (players.length < MIN_PLAYERS) return `Waiting for at least ${MIN_PLAYERS} players. Share the code ${snapshot.roomCode}.`
   const offline = players.filter((player) => !player.connected)
   if (offline.length > 0) return `${names(offline)} ${offline.length === 1 ? 'is' : 'are'} offline.`
@@ -493,8 +504,10 @@ function SeriesPanel({
     detail = `Tied at ${series.targetWins}. The series goes to whichever of them wins a game outright.`
   } else if (series.status === 'extension-pending') {
     headline = `${who(leader)} reached ${series.targetWins} win${series.targetWins > 1 ? 's' : ''}`
+    const waitingOn = series.standings.map((standing) => standing.playerId).filter((id) => extension && !(id in extension.votes))
     detail = extension?.proposedBestOf
-      ? `Extend to best of ${extension.proposedBestOf}? It continues only if everyone says yes.`
+      ? `Extend to best of ${extension.proposedBestOf}? It continues only if everyone says yes.${
+        myVote !== undefined && waitingOn.length ? ` Waiting for ${names(waitingOn.map((id) => ({ name: nameOf(id) })))}.` : ''}`
       : isHost ? 'Extend the series, or end it here?' : `Waiting for ${nameOf(snapshot.hostPlayerId)} to extend or end the series.`
   } else {
     headline = `Series ${series.number} · best of ${series.bestOf}`

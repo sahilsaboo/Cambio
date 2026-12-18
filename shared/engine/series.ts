@@ -6,8 +6,9 @@
  * - If several players reach the target together, the series goes to a
  *   tiebreak among them: it continues until exactly one of them wins a game.
  * - Reaching the target opens an extension decision: the host proposes a new
- *   best-of (or ends the series), then every current player votes. Any "no"
- *   ends the series; unanimous "yes" continues with the new length.
+ *   best-of (or ends the series), then every current player votes (the room
+ *   casts the host's yes along with the proposal). Any "no" ends the series;
+ *   unanimous "yes" continues with the new length.
  * - Players joining between games enter with 0 wins; players who leave are
  *   dropped from the series and its votes.
  *
