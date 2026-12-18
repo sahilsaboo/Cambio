@@ -445,3 +445,13 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .series-actions .button { padding: 10px 14px; font-size: 12px; }
 .last-game-panel .series-saving { padding-top: 0; color: #9aa6a1; font-size: 11px; }
 .round-result .result-series { margin: -8px 0 18px; color: var(--muted); font-size: 12px; }
+
+/* How to play drawer (reuses the rules drawer) */
+.rules-drawer.how-to-play { overflow-y: auto; padding-bottom: 40px; }
+.howto-section { margin-top: 26px; }
+.howto-section h3 { margin: 0 0 10px; color: var(--green); font: 600 18px 'Fraunces', serif; }
+.howto-section > p { margin: 0 0 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.howto-section ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; }
+.howto-section li { color: var(--ink); font-size: 12.5px; line-height: 1.5; }
+.howto-section .drawer-rule { min-height: 44px; }
+.howto-section .drawer-rule + ul { margin-top: 12px; }

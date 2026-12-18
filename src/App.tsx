@@ -22,6 +22,7 @@ import { savedName, savedSession } from './net/session'
 import { EntryDialog, type EntryMode } from './screens/EntryDialog'
 import { Lobby } from './screens/Lobby'
 import { Avatar, Logo } from './ui/common'
+import { HowToPlayDrawer } from './ui/HowToPlay'
 import { PlayingCard } from './ui/PlayingCard'
 import { scoreRound, type RoundScoreResult } from '../shared/engine/scoring'
 
@@ -97,12 +98,14 @@ function Home({
   onJoin,
   onDemo,
   onStats,
+  onHowToPlay,
 }: {
   notice: string | null
   onCreate: () => void
   onJoin: () => void
   onDemo: () => void
   onStats: () => void
+  onHowToPlay: () => void
 }) {
   return (
     <main className="home-shell">
@@ -111,7 +114,7 @@ function Home({
         <Logo dark />
         <div className="home-nav-links">
           <button onClick={onStats}>Leaderboard</button>
-          <button>How to play</button>
+          <button onClick={onHowToPlay}>How to play</button>
           <div className="avatar avatar--nav">S</div>
         </div>
       </nav>
@@ -809,6 +812,8 @@ export default function App() {
     return code && !savedSession(code) ? { mode: 'join', code } : null
   })
   const [notice, setNotice] = useState<string | null>(null)
+  const [howToPlayOpen, setHowToPlayOpen] = useState(false)
+  const closeHowToPlay = useCallback(() => setHowToPlayOpen(false), [])
 
   // Keep the address bar in sync so the URL is always a shareable invite.
   useEffect(() => {
@@ -841,7 +846,9 @@ export default function App() {
         onJoin={() => { setNotice(null); setDialog({ mode: 'join' }) }}
         onDemo={() => setScreen('demo')}
         onStats={() => openStats('home')}
+        onHowToPlay={() => setHowToPlayOpen(true)}
       />
+      {howToPlayOpen && <HowToPlayDrawer onClose={closeHowToPlay} />}
       {dialog && (
         <EntryDialog
           key={`${dialog.mode}-${dialog.code ?? ''}-${dialog.error ?? ''}`}
