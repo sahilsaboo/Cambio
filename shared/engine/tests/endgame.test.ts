@@ -135,6 +135,33 @@ describe('end-of-round Done window', () => {
   })
 })
 
+describe('nothing left to draw', () => {
+  const stuck = (draw: string[] = []) => scenario({ hands, draw, discard: [] })
+
+  it('skips every final turn when nobody can draw, so the round still ends', () => {
+    const { state, events } = run(stuck(), { type: 'call-cambio', actorId: 'a' })
+    expect(events.flatMap((event) => (event.type === 'turn-skipped' ? [event.playerId] : []))).toEqual(['b', 'c'])
+    expect(events.some((event) => event.type === 'final-turns-ended')).toBe(true)
+    expect(gamePhase(state)).toBe('done-window')
+    const scored = run(state, { type: 'mark-done', actorId: 'b' }, { type: 'mark-done', actorId: 'c' }).state
+    expect(scored.result?.score.callerOutcome).toBe('won')
+  })
+
+  it('skips a final turn once the last card is drawn, but only after cards are placed', () => {
+    // b draws the last card and discards it: one discard is not enough to reshuffle.
+    const afterB = run(stuck(['5C', '9C']), { type: 'call-cambio', actorId: 'a' }, ...drawAndDiscard('b')).state
+    expect(afterB.round.currentPlayerId).toBe('c')
+    // c's wrong match takes the last card as a penalty, so c cannot draw, but must place it first.
+    const penalized = run(afterB, { type: 'match', actorId: 'c', windowId: windowId(afterB), target: { playerId: 'c', slotId: 's0' } }).state
+    expect(penalized.drawPile).toHaveLength(0)
+    expect(gamePhase(penalized)).toBe('final-turns')
+    expect(penalized.round.currentPlayerId).toBe('c')
+    const { state, events } = run(penalized, { type: 'place-card', actorId: 'c', placement: { newInRow: 0 } })
+    expect(events.some((event) => event.type === 'turn-skipped' && event.playerId === 'c')).toBe(true)
+    expect(gamePhase(state)).toBe('done-window')
+  })
+})
+
 describe('host decisions for disconnected players', () => {
   it('forfeits a turn at the start', () => {
     const { state, events } = run(scenario({ hands }), { type: 'host-forfeit-turn', playerId: 'a' })

@@ -115,7 +115,6 @@ describe('pending cards', () => {
     const start = fiveWindow()
     const owed = run(start, { type: 'match', actorId: 'c', windowId: windowId(start), target: { playerId: 'a', slotId: 's0' } }).state
     expectRejected(owed, { type: 'draw-deck', actorId: 'b' }, 'WAITING_FOR_GIVE')
-    expectRejected(owed, { type: 'take-discard', actorId: 'b' }, 'WAITING_FOR_GIVE')
     expectRejected(owed, { type: 'call-cambio', actorId: 'b' }, 'WAITING_FOR_GIVE')
     const given = run(owed, { type: 'give-card', actorId: 'c', slotId: 's0' }).state
     expectRejected(given, { type: 'draw-deck', actorId: 'b' }, 'WAITING_FOR_PLACEMENT')

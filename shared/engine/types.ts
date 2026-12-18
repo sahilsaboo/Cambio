@@ -48,9 +48,9 @@ export interface CardRef {
   slotId: string
 }
 
+/** The card the current player drew from the deck and has not yet swapped in or discarded. */
 export interface HeldCard {
   card: Card
-  source: 'deck' | 'discard'
 }
 
 export type ActivePower =
@@ -111,7 +111,6 @@ export type Placement = { slotId: string } | { newInRow: 0 | 1 }
 
 export type GameCommand =
   | { type: 'draw-deck'; actorId: PlayerId }
-  | { type: 'take-discard'; actorId: PlayerId }
   | { type: 'swap-held'; actorId: PlayerId; slotId: string }
   | { type: 'discard-held'; actorId: PlayerId }
   | { type: 'call-cambio'; actorId: PlayerId }
@@ -149,7 +148,6 @@ export type GameErrorCode =
   | 'WAITING_FOR_GIVE'
   | 'WAITING_FOR_PLACEMENT'
   | 'NOTHING_PENDING'
-  | 'MUST_SWAP'
   | 'NO_CARDS_TO_DRAW'
   | 'MATCH_WINDOW_CLOSED'
   | 'CALLER_FROZEN'
@@ -167,10 +165,10 @@ export interface GameError {
  * to that player's socket.
  */
 export type GameEventBody =
-  | { type: 'game-started'; seatOrder: PlayerId[]; startingPlayerId: PlayerId; handSize: number; deckCount: number; startingDiscard: Card }
+  | { type: 'game-started'; seatOrder: PlayerId[]; startingPlayerId: PlayerId; handSize: number; deckCount: number }
   | { type: 'turn-started'; playerId: PlayerId; turnNumber: number }
   | { type: 'turn-skipped'; playerId: PlayerId }
-  | { type: 'card-drawn'; playerId: PlayerId; source: 'deck' | 'discard'; card?: Card }
+  | { type: 'card-drawn'; playerId: PlayerId }
   | { type: 'held-card'; card: Card }
   | { type: 'deck-reshuffled'; drawPileCount: number }
   | { type: 'card-swapped'; playerId: PlayerId; slotId: string; discarded: Card }

@@ -45,8 +45,8 @@ export interface GameView {
   drawPileCount: number
   /** Face-up and public; the last element is the top. */
   discardPile: Card[]
-  /** `card` is visible to the holder, or to everyone if it came from the discard pile. */
-  held: { playerId: PlayerId; source: 'deck' | 'discard'; card: Card | null } | null
+  /** The card the current player drew; `card` is visible only to them. */
+  held: { playerId: PlayerId; card: Card | null } | null
   power: {
     playerId: PlayerId
     type: 'own-peek' | 'opponent-peek' | 'queen' | 'black-king'
@@ -106,11 +106,7 @@ export function viewFor(state: GameState, viewerId: PlayerId | null): GameView {
     drawPileCount: state.drawPile.length,
     discardPile: [...state.discardPile],
     held: turn.held && currentPlayerId
-      ? {
-          playerId: currentPlayerId,
-          source: turn.held.source,
-          card: isViewerTurn || turn.held.source === 'discard' ? turn.held.card : null,
-        }
+      ? { playerId: currentPlayerId, card: isViewerTurn ? turn.held.card : null }
       : null,
     power,
     matchingWindow: state.matchingWindow ? { ...state.matchingWindow } : null,

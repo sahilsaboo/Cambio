@@ -250,6 +250,8 @@ describe('protocol parsing', () => {
     expect(parseClientCommand('not json')).toBeNull()
     expect(parseClientCommand(JSON.stringify({ type: 'game.action', commandId: 'x', action: { type: 'swap-held' } }))).toBeNull()
     expect(parseClientCommand(JSON.stringify({ type: 'game.action', commandId: 'x', action: { type: 'hack' } }))).toBeNull()
+    // Taking the discard is not a move in these house rules.
+    expect(parseClientCommand(JSON.stringify({ type: 'game.action', commandId: 'x', action: { type: 'take-discard' } }))).toBeNull()
     expect(parseClientCommand(JSON.stringify({ type: 'host.decide', commandId: 'x', decision: 'win', playerId: 'a' }))).toBeNull()
   })
 })

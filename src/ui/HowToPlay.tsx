@@ -25,7 +25,7 @@ export function HowToPlayDrawer({ onClose }: { onClose: () => void }) {
           <ul>
             <li>Everyone gets the same number of face-down cards in two rows. The host picks how many.</li>
             <li>No peeking: you start knowing none of your cards.</li>
-            <li>One card is flipped to start the discard pile.</li>
+            <li>The discard pile starts empty.</li>
           </ul>
         </section>
 
@@ -33,8 +33,8 @@ export function HowToPlayDrawer({ onClose }: { onClose: () => void }) {
           <h3>2 · Your turn</h3>
           <ul>
             <li><b>Draw from the deck.</b> Swap it with one of your cards (the old one goes face-up on the discard), or discard it straight away.</li>
-            <li><b>Or take the top discard.</b> You must swap it in.</li>
             <li><b>Or call Cambio</b>, instead of drawing.</li>
+            <li>You can never pick up a card from the discard pile.</li>
           </ul>
         </section>
 

@@ -104,7 +104,6 @@ function fail(code: GameErrorCode, message: string): GameError {
 function dispatch(ctx: Context, command: GameCommand): Failure {
   switch (command.type) {
     case 'draw-deck': return drawDeck(ctx, command.actorId)
-    case 'take-discard': return takeDiscard(ctx, command.actorId)
     case 'swap-held': return swapHeld(ctx, command.actorId, command.slotId)
     case 'discard-held': return discardHeld(ctx, command.actorId)
     case 'call-cambio': return callCambio(ctx, command.actorId)
@@ -261,25 +260,9 @@ function drawDeck(ctx: Context, actorId: PlayerId): Failure {
   if (roundError) return roundError
   closeWindow(ctx)
   const card = drawOne(ctx) as Card
-  ctx.state.turn.held = { card, source: 'deck' }
-  ctx.emit({ type: 'card-drawn', playerId: actorId, source: 'deck' })
+  ctx.state.turn.held = { card }
+  ctx.emit({ type: 'card-drawn', playerId: actorId })
   ctx.emit({ type: 'held-card', card }, actorId)
-  return null
-}
-
-function takeDiscard(ctx: Context, actorId: PlayerId): Failure {
-  const error = requireTurnStart(ctx, actorId)
-  if (error) return error
-  if (ctx.state.discardPile.length === 0) return fail('NO_CARDS_TO_DRAW', 'The discard pile is empty.')
-  if (!ctx.state.players[actorId].slots.some((slot) => slot.card)) {
-    return fail('INVALID_STAGE', 'You need a card on your board to replace with the discard.')
-  }
-  const roundError = ctx.round({ type: 'begin-turn', actorId })
-  if (roundError) return roundError
-  closeWindow(ctx)
-  const card = ctx.state.discardPile.pop() as Card
-  ctx.state.turn.held = { card, source: 'discard' }
-  ctx.emit({ type: 'card-drawn', playerId: actorId, source: 'discard', card })
   return null
 }
 
@@ -299,8 +282,7 @@ function swapHeld(ctx: Context, actorId: PlayerId, slotId: string): Failure {
 function discardHeld(ctx: Context, actorId: PlayerId): Failure {
   const error = requireHeld(ctx, actorId)
   if (error) return error
-  const held = ctx.state.turn.held as { card: Card; source: 'deck' | 'discard' }
-  if (held.source === 'discard') return fail('MUST_SWAP', 'A card taken from the discard pile must replace one of your cards.')
+  const held = ctx.state.turn.held as { card: Card }
   const power = powerOf(held.card)
   ctx.state.turn.held = null
   ctx.state.discardPile.push(held.card)
@@ -509,13 +491,10 @@ function forfeitTurn(ctx: Context, playerId: PlayerId): Failure {
   }
   const held = ctx.state.turn.held
   if (held) {
+    // The drawn card lands face-up with no power, so it can be matched.
     ctx.state.discardPile.push(held.card)
-    // A card drawn from the deck lands face-up, so it can be matched. A card
-    // taken from the discard pile simply goes back.
-    if (held.source === 'deck') {
-      ctx.emit({ type: 'card-discarded', playerId, card: held.card, power: null })
-      openWindow(ctx, held.card)
-    }
+    ctx.emit({ type: 'card-discarded', playerId, card: held.card, power: null })
+    openWindow(ctx, held.card)
   }
   ctx.emit({ type: 'turn-forfeited', playerId })
   return endTurn(ctx)
@@ -561,10 +540,7 @@ function removePlayer(ctx: Context, playerId: PlayerId): Failure {
 
   const returned: Card[] = [...player.slots.flatMap((slot) => (slot.card ? [slot.card] : [])), ...player.pendingCards]
   state.removedHands[playerId] = [...returned]
-  if (wasCurrent && state.turn.held) {
-    if (state.turn.held.source === 'discard') state.discardPile.push(state.turn.held.card)
-    else returned.push(state.turn.held.card)
-  }
+  if (wasCurrent && state.turn.held) returned.push(state.turn.held.card)
   if (wasCurrent) state.turn = { held: null, power: null }
   // Unseen at the bottom; shuffled so their old positions reveal nothing.
   state.drawPile.push(...shuffle(returned, ctx.rng))
@@ -620,5 +596,20 @@ function normalize(ctx: Context): void {
     }
   }
 
+  skipUndrawableFinalTurns(ctx)
   finalizeIfDone(ctx)
+}
+
+/**
+ * A final turn with nothing to draw is skipped, since the player cannot call
+ * Cambio either. Waits until owed and received cards are settled, like any turn.
+ */
+function skipUndrawableFinalTurns(ctx: Context): void {
+  const { state } = ctx
+  const settled = () => state.pendingGives.length === 0 && state.seatOrder.every((id) => state.players[id].pendingCards.length === 0)
+  while (state.round.phase === 'final-turns' && state.round.turnStage === 'start' && !canDraw(state) && settled()) {
+    const playerId = state.round.currentPlayerId as PlayerId
+    ctx.emit({ type: 'turn-skipped', playerId })
+    if (ctx.round({ type: 'begin-turn', actorId: playerId }) || endTurn(ctx)) break
+  }
 }
