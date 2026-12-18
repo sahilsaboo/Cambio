@@ -481,3 +481,4 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
   .series-score-short { display: inline-block; max-width: 56vw; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .round-result { padding: 26px 22px; }
 }
+.deal-banner { background: #e2efe8; color: var(--green); font-weight: 700; }

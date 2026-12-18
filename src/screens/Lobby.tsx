@@ -195,6 +195,11 @@ export function Lobby({
           <div className="connection-banner"><WifiOff size={16} /> {statusMessage ?? 'Reconnecting…'}</div>
         )}
 
+        {/* Repeated at the top: players returning from a game land above the footer. */}
+        {snapshot.autoStartAt !== null && (
+          <div className="connection-banner deal-banner"><Sparkles size={16} /> <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} /></div>
+        )}
+
         <header className="room-header">
           <div>
             <div className="eyebrow eyebrow--green"><span>●</span> Private room</div>
