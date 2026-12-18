@@ -492,3 +492,23 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 @media (max-width: 650px) {
   .home-phone-links { display: flex; gap: 20px; }
 }
+
+/* ---- Auto-deal countdown pop-up (reuses the entry dialog look) ---- */
+.deal-dialog { align-items: center; text-align: center; animation: dealIn .2s ease-out; }
+.deal-dialog .eyebrow { display: flex; align-items: center; gap: 6px; }
+.deal-dialog p { margin: -4px 0 2px; }
+.deal-number { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; background: #e2efe8; color: var(--green); font: 600 72px/1 'Fraunces', serif; }
+.deal-number > span { display: grid; place-items: center; animation: dealTick .35s ease-out; }
+.deal-players { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.deal-players li { padding: 4px 10px 4px 4px; border-radius: 20px; background: #f3f1ea; display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+.deal-players li svg { color: #387864; }
+.deal-players .avatar { width: 26px; height: 26px; border-width: 2px; font-size: 10px; box-shadow: none; }
+.deal-cancel { width: 100%; justify-content: center; margin-top: 4px; }
+@keyframes dealIn { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes dealTick { from { opacity: 0; transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) {
+  .deal-dialog, .deal-number > span { animation: none; }
+}
+@media (max-width: 650px) {
+  .deal-number { width: 96px; height: 96px; font-size: 60px; }
+}

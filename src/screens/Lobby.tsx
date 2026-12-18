@@ -21,11 +21,12 @@ import {
 import { drawPileAfterDeal, minimumDeckCount, validateGameConfig } from '../../shared/engine/setup'
 import { MAX_BEST_OF, MIN_BEST_OF, winsNeeded } from '../../shared/engine/series'
 import { MAX_DECKS, MAX_PLAYERS, MIN_PLAYERS, type GameConfig } from '../../shared/engine/types'
-import { AUTO_START_DELAY_MS, type RoomEvent, type RoomSnapshot } from '../../shared/protocol'
+import { type RoomEvent, type RoomSnapshot } from '../../shared/protocol'
 import { inviteUrl } from '../net/config'
 import { CommandError, useRoom, type CommandInput } from '../net/useRoom'
 import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
+import { DealCountdownDialog } from './DealCountdown'
 import { Table } from './Table'
 import { belongsInLog, describeEvent, revealKey, slotsTouched, type Reveal } from './tableText'
 import { usePowerMarks } from './usePowerMarks'
@@ -142,8 +143,10 @@ export function Lobby({
     )
   }
 
+  // A countdown pulls everyone into the lobby, where its pop-up is, even someone who reloaded onto an undismissed result.
   const showTable = Boolean(snapshot.game) && (
-    snapshot.phase === 'playing' || (snapshot.phase === 'round-ended' && dismissedResultFor !== snapshot.gameNumber)
+    snapshot.phase === 'playing' ||
+    (snapshot.phase === 'round-ended' && dismissedResultFor !== snapshot.gameNumber && snapshot.autoStartAt === null)
   )
   if (showTable) {
     const nameOf = (id: string) => snapshot.names[id] ?? 'Someone'
@@ -193,11 +196,6 @@ export function Lobby({
       <section className="room-wrap">
         {status !== 'open' && (
           <div className="connection-banner"><WifiOff size={16} /> {statusMessage ?? 'Reconnecting…'}</div>
-        )}
-
-        {/* Repeated at the top: players returning from a game land above the footer. */}
-        {snapshot.autoStartAt !== null && (
-          <div className="connection-banner deal-banner"><Sparkles size={16} /> <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} /></div>
         )}
 
         <header className="room-header">
@@ -333,9 +331,11 @@ export function Lobby({
           <div className="room-footer">
             <div>
               <ShieldCheck size={18} />
-              {snapshot.autoStartAt !== null
-                ? <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} />
-                : <span>{isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}</span>}
+              <span>
+                {snapshot.autoStartAt !== null
+                  ? 'Everyone is ready. Dealing…'
+                  : isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}
+              </span>
             </div>
             <div className="room-footer-actions">
               <button
@@ -357,22 +357,17 @@ export function Lobby({
           </div>
         )}
       </section>
+
+      {snapshot.autoStartAt !== null && (
+        <DealCountdownDialog
+          key={snapshot.autoStartAt}
+          snapshot={snapshot}
+          playerId={playerId}
+          onCancel={() => run({ type: 'room.set-ready', ready: false })}
+        />
+      )}
     </main>
   )
-}
-
-/**
- * The server's auto-deal countdown. Keyed by the deal time, so a restarted
- * countdown remounts. Capped at the full delay in case this device's clock runs behind the server's.
- */
-function DealCountdown({ at }: { at: number }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 200)
-    return () => window.clearInterval(timer)
-  }, [])
-  const seconds = Math.min(AUTO_START_DELAY_MS / 1000, Math.ceil((at - now) / 1000))
-  return <span className="deal-countdown" role="status">{seconds > 0 ? `Everyone is ready. Dealing in ${seconds}…` : 'Dealing…'}</span>
 }
 
 /** The first reason the host cannot start yet, or null. Mirrors the server's checks. */
