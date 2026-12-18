@@ -157,6 +157,7 @@ export function Lobby({
         playerId={playerId}
         reveals={reveals}
         powerMarks={powerMarks.marks}
+        swapTags={powerMarks.swapTags}
         powerGlows={powerMarks.glows}
         message={text}
         activity={recentEvents
