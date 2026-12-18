@@ -27,7 +27,7 @@ import {
   voteOnExtension,
   type SeriesState,
 } from '../../shared/engine/series'
-import type { ClientCommand, RoomEvent, RoomSnapshot, SeriesView } from '../../shared/protocol'
+import { AUTO_START_DELAY_MS, type ClientCommand, type RoomEvent, type RoomSnapshot, type SeriesView } from '../../shared/protocol'
 import {
   addPlayerCall,
   changeBestOfCall,
@@ -47,7 +47,10 @@ export const DEFAULT_SETTINGS: GameConfig = { handSize: 4, deckCount: 1 }
 export interface CoreContext {
   connected: ReadonlySet<PlayerId>
   rng: Rng
+  /** Epoch ms for auto-deal timing. Defaults to the wall clock. */
+  now?: number
 }
+
 
 export type CoreResult = { ok: true; events: RoomEvent[] } | { ok: false; code: string; message: string }
 
@@ -83,6 +86,7 @@ export function createRoom(roomCode: string, host: StoredPlayer, options: Create
     trackingEnabled: options.trackingEnabled,
     outbox: [],
     outboxCounter: 0,
+    autoStartAt: null,
   }
 }
 
@@ -133,6 +137,8 @@ export function addPlayer(room: StoredRoom, player: StoredPlayer): CoreResult {
   if (room.players.length >= MAX_PLAYERS) return reject('ROOM_FULL', `This room already has ${MAX_PLAYERS} players.`)
   room.players.push(player)
   room.names[player.id] = player.name
+  // A new player is never ready, so any countdown stops.
+  room.autoStartAt = null
   room.sequence += 1
   return { ok: true, events: [{ audience: 'all', type: 'player-joined', playerId: player.id, name: player.name }] }
 }
@@ -143,6 +149,8 @@ export function applyClientCommand(room: StoredRoom, actorId: PlayerId, command:
   const result = route(room, actorId, command, ctx)
   if (!result.ok) return result
   const automated = runAutomation(room, ctx)
+  // Readying up keeps a running countdown; anything else that changes what would be dealt restarts it.
+  room.autoStartAt = nextAutoStartAt(room, ctx.connected, ctx.now ?? Date.now(), command.type !== 'room.set-ready')
   room.sequence += 1
   return { ok: true, events: [...result.events, ...automated] }
 }
@@ -297,19 +305,26 @@ function removeFromRoom(room: StoredRoom, playerId: PlayerId, removedByHost: boo
   return { ok: true, events }
 }
 
-function startGame(room: StoredRoom, isHost: boolean, ctx: CoreContext): CoreResult {
-  if (!isHost) return reject('NOT_HOST', 'Only the host can start the game.')
-  if (room.phase === 'playing') return reject('INVALID_PHASE', 'A game is already in progress.')
+/** Why a game cannot be dealt right now (ignoring who asks), or null if it can. */
+function startProblem(room: StoredRoom, connected: ReadonlySet<PlayerId>): { code: string; message: string } | null {
+  if (room.phase === 'playing') return { code: 'INVALID_PHASE', message: 'A game is already in progress.' }
   if (room.series?.status === 'extension-pending') {
-    return reject('SERIES_DECISION_PENDING', 'Someone reached the series target. Extend or end the series first.')
+    return { code: 'SERIES_DECISION_PENDING', message: 'Someone reached the series target. Extend or end the series first.' }
   }
-  if (room.players.length < MIN_PLAYERS) return reject('NOT_ENOUGH_PLAYERS', `At least ${MIN_PLAYERS} players are needed.`)
-  const notReady = room.players.filter((player) => !player.ready || !ctx.connected.has(player.id))
+  if (room.players.length < MIN_PLAYERS) return { code: 'NOT_ENOUGH_PLAYERS', message: `At least ${MIN_PLAYERS} players are needed.` }
+  const notReady = room.players.filter((player) => !player.ready || !connected.has(player.id))
   if (notReady.length > 0) {
-    return reject('PLAYERS_NOT_READY', `Waiting for ${notReady.map((player) => player.name).join(', ')} to be connected and ready.`)
+    return { code: 'PLAYERS_NOT_READY', message: `Waiting for ${notReady.map((player) => player.name).join(', ')} to be connected and ready.` }
   }
   const invalid = validateGameConfig(room.players.length, room.settings)
-  if (invalid) return reject('INVALID_SETTINGS', invalid)
+  if (invalid) return { code: 'INVALID_SETTINGS', message: invalid }
+  return null
+}
+
+function startGame(room: StoredRoom, isHost: boolean, ctx: CoreContext): CoreResult {
+  if (!isHost) return reject('NOT_HOST', 'Only the host can start the game.')
+  const problem = startProblem(room, ctx.connected)
+  if (problem) return reject(problem.code, problem.message)
 
   const playerIds = room.players.map((player) => player.id)
   const events: RoomEvent[] = startSeriesGame(room, playerIds)
@@ -324,11 +339,42 @@ function startGame(room: StoredRoom, isHost: boolean, ctx: CoreContext): CoreRes
   room.gameNumber += 1
   room.gameStartedAt = new Date().toISOString()
   room.firstPlayerDraw = choice.method === 'high-card' ? choice.highCard : null
+  room.autoStartAt = null
   for (const player of room.players) {
     player.ready = false
     player.skipWhileAway = false
   }
   return { ok: true, events }
+}
+
+// ---------------------------------------------------------------------------
+// Auto-deal: once everyone is connected and ready, the room deals by itself after a short countdown.
+
+/** Whether the host's manual start would succeed right now. */
+export function canAutoStart(room: StoredRoom, connected: ReadonlySet<PlayerId>): boolean {
+  return startProblem(room, connected) === null
+}
+
+/**
+ * The auto-deal time after a change: null if the room cannot start, the
+ * running countdown if there is one and `restart` is false, else a fresh one.
+ */
+export function nextAutoStartAt(room: StoredRoom, connected: ReadonlySet<PlayerId>, now: number, restart: boolean): number | null {
+  if (!canAutoStart(room, connected)) return null
+  if (room.autoStartAt !== null && !restart) return room.autoStartAt
+  return now + AUTO_START_DELAY_MS
+}
+
+/**
+ * Deals the countdown's game if it is due, acting as the host so every start
+ * check runs again. Returns null when nothing is due (no countdown, a
+ * cancelled one, or an early or stale alarm), so a game is never dealt twice.
+ */
+export function runAutoStart(room: StoredRoom, ctx: CoreContext): CoreResult | null {
+  const now = ctx.now ?? Date.now()
+  if (room.autoStartAt === null || room.autoStartAt > now) return null
+  room.autoStartAt = null
+  return applyClientCommand(room, room.hostPlayerId, { type: 'room.start-game', commandId: 'auto-start' }, ctx)
 }
 
 /**
@@ -400,6 +446,7 @@ export function applyConnectionChange(room: StoredRoom, playerId: PlayerId, conn
     }
   }
   events.push(...runAutomation(room, ctx))
+  room.autoStartAt = nextAutoStartAt(room, ctx.connected, ctx.now ?? Date.now(), false)
   room.sequence += 1
   return events
 }
@@ -481,6 +528,7 @@ export function snapshotFor(room: StoredRoom, viewerId: PlayerId | null, connect
     series: room.series ? seriesView(room.series) : null,
     names: { ...room.names },
     tracking: { enabled: room.trackingEnabled, pendingWrites: room.outbox.length },
+    autoStartAt: room.autoStartAt,
   }
 }
 

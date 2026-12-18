@@ -45,7 +45,12 @@ export interface RoomSnapshot {
   names: Record<PlayerId, string>
   /** Result saving: off when the server has no database configured. */
   tracking: { enabled: boolean; pendingWrites: number }
+  /** Server epoch ms when the next game deals automatically (everyone is ready); null when no countdown is running. */
+  autoStartAt: number | null
 }
+
+/** How long a room waits once everyone is ready before dealing on its own. */
+export const AUTO_START_DELAY_MS = 3000
 
 export interface SeriesView {
   number: number
