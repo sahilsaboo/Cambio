@@ -215,15 +215,11 @@ export function Table({
                     key={card.id}
                     style={{ '--discard-x': `${position.x}px`, '--discard-y': `${position.y}px`, '--discard-rotation': `${position.rotation}deg`, '--discard-layer': index } as CSSProperties}
                   >
-                    <PlayingCard
-                      card={card}
-                      onClick={isTop && canStartTurn && seated && me!.cardCount > 0 ? () => act({ type: 'take-discard' }) : undefined}
-                      label={isTop ? `Take top discard, ${cardName(card)}` : `Earlier discard, ${cardName(card)}`}
-                    />
+                    <PlayingCard card={card} label={isTop ? `Top discard, ${cardName(card)}` : `Earlier discard, ${cardName(card)}`} />
                   </span>
                 )
               })}
-              {visibleDiscards.length === 0 && <span className="discard-empty-copy">In hand</span>}
+              {visibleDiscards.length === 0 && <span className="discard-empty-copy">Empty</span>}
             </div>
             <small className="previous-discard" aria-live="polite">
               {previousDiscard ? <>Previous <b>{cardName(previousDiscard)}</b></> : 'No previous card yet'}
@@ -235,10 +231,10 @@ export function Table({
               <PlayingCard
                 card={held.card ?? undefined}
                 hidden={!held.card}
-                onClick={held.playerId === playerId && held.source === 'deck' ? () => act({ type: 'discard-held' }) : undefined}
+                onClick={held.playerId === playerId ? () => act({ type: 'discard-held' }) : undefined}
                 label={held.playerId === playerId ? 'Discard drawn card' : 'Card being decided'}
               />
-              <small>{held.playerId !== playerId ? 'Deciding…' : held.source === 'discard' ? 'Must swap' : 'Tap to discard'}</small>
+              <small>{held.playerId !== playerId ? 'Deciding…' : 'Tap to discard'}</small>
             </div>
           )}
         </div>

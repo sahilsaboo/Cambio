@@ -30,7 +30,7 @@ To show live rivalry records instead of preview data, copy `.env.example` to `.e
 - Configurable even starting hand size (2–12, with 4/6/8/10 shortcuts)
 - Pre-game peek disabled as a room rule
 - Responsive interactive game table with stable two-row card positions
-- Draw-from-deck, take-discard, swap, discard, and call-Cambio interactions
+- Draw-from-deck, swap, discard, and call-Cambio interactions
 - J skip, Q blind-swap, black-K look-and-swap, and red-K scoring rules
 - Private 7/8 self-peeks and 9/10 opponent peeks
 - Matching windows with own-card removal, opponent-card transfers, incorrect-match penalties, and player-chosen placement
@@ -52,7 +52,7 @@ Lobby, gameplay, and series all run on the authoritative server; each browser re
   - 5 to 6 players: opponents in an arc across the top and sides with smaller cards.
 - Matching needs a double tap on the same card (within 2 seconds) so a stray tap never costs a penalty card.
 - The active player gets a gold ring on their avatar and cards; desktop shows the last four table events bottom-left (private peek results are never logged).
-- Nothing on the table is fixed demo data in production: player names, hands, the starting discard, and the draw pile all come from the server.
+- Nothing on the table is fixed demo data in production: player names, hands, the discard pile, and the draw pile all come from the server.
 
 ## Recommended production architecture
 

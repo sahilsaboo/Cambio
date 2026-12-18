@@ -63,10 +63,7 @@ export function describeEvent(event: RoomEvent, nameOf: NameOf, viewerId: Player
   switch (event.type) {
     case 'game-started': return `Game on. ${who(event.startingPlayerId)} ${event.startingPlayerId === viewerId ? 'go' : 'goes'} first.`
     case 'turn-skipped': return `${who(event.playerId)} ${event.playerId === viewerId ? 'are' : 'is'} skipped`
-    case 'card-drawn':
-      return event.source === 'deck'
-        ? `${who(event.playerId)} drew from the deck`
-        : `${who(event.playerId)} took the ${event.card ? cardName(event.card) : 'discard'}`
+    case 'card-drawn': return `${who(event.playerId)} drew from the deck`
     case 'deck-reshuffled': return 'Discards reshuffled into a new draw pile'
     case 'card-swapped': return `${who(event.playerId)} swapped a card and discarded ${cardName(event.discarded)}`
     case 'card-discarded':
@@ -148,11 +145,10 @@ export function promptFor(view: GameView, viewerId: PlayerId, nameOf: NameOf): s
   if (myTurn && view.turnStage === 'awaiting-draw') {
     if (waitingGive) return `Waiting for ${nameOf(waitingGive.giverId)} to give a card`
     if (waitingPlacement) return `Waiting for ${nameOf(waitingPlacement.id)} to place a card`
-    return view.phase === 'final-turns' ? 'Your final turn: draw a card' : 'Your turn: draw, take the discard, or call Cambio'
+    if (view.drawPileCount === 0 && view.discardPile.length < 2) return 'Nothing left to draw: call Cambio'
+    return view.phase === 'final-turns' ? 'Your final turn: draw a card' : 'Your turn: draw or call Cambio'
   }
-  if (myTurn && view.turnStage === 'holding') {
-    return view.held?.source === 'discard' ? 'Tap one of your cards to swap it in' : 'Tap one of your cards to swap, or tap the drawn card to discard it'
-  }
+  if (myTurn && view.turnStage === 'holding') return 'Tap one of your cards to swap, or tap the drawn card to discard it'
   if (myTurn && view.turnStage === 'power') return 'Use the power or skip it'
   if (view.matchingWindow && view.callerId !== viewerId) return `Match open on ${view.matchingWindow.rank}s: double-tap a card you think matches`
   if (current) return `${nameOf(current)}’s ${view.phase === 'final-turns' ? 'final ' : ''}turn`
