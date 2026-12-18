@@ -1,0 +1,17 @@
+name = "cambio-realtime"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:5173,https://cambio.sahilsaboo.com"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "CambioRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CambioRoom"]
+
+[observability]
+enabled = true
