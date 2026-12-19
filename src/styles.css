@@ -140,7 +140,8 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .playing-card--hidden { padding: 5px; border: 3px solid #f8f5ed; background: var(--green); box-shadow: 0 0 0 1px #8ca299, 0 5px 11px rgba(6, 26, 20, .22); }
 .card-back-pattern { width: 100%; height: 100%; border: 1px solid rgba(240, 232, 210, .54); border-radius: 4px; display: grid; place-items: center; background-color: #16513f; background-image: radial-gradient(rgba(241, 225, 189, .35) 1px, transparent 1px), radial-gradient(rgba(241, 225, 189, .18) 1px, transparent 1px); background-position: 0 0, 5px 5px; background-size: 10px 10px; }
 .card-back-pattern span { width: 46%; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.5); color: #f4c66c; background: #124536; transform: rotate(45deg); font: 600 26px 'Fraunces', serif; }
-.card-back-pattern span::first-letter { transform: rotate(-45deg); }
+/* The diamond is rotated 45°; counter-rotate the letter so the C reads upright. */
+.card-back-pattern i { display: block; font-style: normal; line-height: 1; transform: rotate(-45deg); }
 .playing-card--mini .card-back-pattern span { font-size: 14px; }
 .playing-card--selected { animation: cardGlow 1.4s ease-in-out infinite; }
 @keyframes cardGlow { 50% { box-shadow: 0 0 0 4px rgba(241, 190, 82, .4), 0 8px 15px rgba(6, 26, 20, .25); } }
