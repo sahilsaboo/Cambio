@@ -139,10 +139,10 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .playing-card--mini { width: 61px; height: 83px; border-radius: 5px; }
 .playing-card--hidden { padding: 5px; border: 3px solid #f8f5ed; background: var(--green); box-shadow: 0 0 0 1px #8ca299, 0 5px 11px rgba(6, 26, 20, .22); }
 .card-back-pattern { width: 100%; height: 100%; border: 1px solid rgba(240, 232, 210, .54); border-radius: 4px; display: grid; place-items: center; background-color: #16513f; background-image: radial-gradient(rgba(241, 225, 189, .35) 1px, transparent 1px), radial-gradient(rgba(241, 225, 189, .18) 1px, transparent 1px); background-position: 0 0, 5px 5px; background-size: 10px 10px; }
-.card-back-pattern span { width: 46%; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.5); color: #f4c66c; background: #124536; transform: rotate(45deg); font: 600 26px 'Fraunces', serif; }
+.card-back-pattern span { width: 46%; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.5); color: #f4c66c; background: #124536; transform: rotate(45deg); font: 600 26px 'Fraunces', serif; container-type: inline-size; }
 /* The diamond is rotated 45°; counter-rotate the letter so the C reads upright. */
-.card-back-pattern i { display: block; font-style: normal; line-height: 1; transform: rotate(-45deg); }
-.playing-card--mini .card-back-pattern span { font-size: 14px; }
+/* Sized from the diamond's own width (cqi), so the C fits inside it at every card size. */
+.card-back-pattern i { display: block; font-style: normal; line-height: 1; transform: rotate(-45deg); font-size: 65cqi; }
 .playing-card--selected { animation: cardGlow 1.4s ease-in-out infinite; }
 @keyframes cardGlow { 50% { box-shadow: 0 0 0 4px rgba(241, 190, 82, .4), 0 8px 15px rgba(6, 26, 20, .25); } }
 .card-corner { position: absolute; top: 10px; left: 10px; display: flex; flex-direction: column; align-items: center; font-size: 16px; line-height: .9; }
@@ -548,7 +548,6 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
   :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--left, .opponent--right) .opponent-hand { --seat-card: min(31px, calc((230px - (var(--card-rows) - 1) * 3px) / var(--card-rows) / 1.38)); }
   :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand :is(.playing-card, .card-slot--empty) { width: var(--seat-card); height: calc(var(--seat-card) * 1.38); }
   :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .playing-card--hidden { padding: 3px; border-width: 2px; }
-  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-back-pattern span { font-size: 10px; }
   :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-corner { top: 3px; left: 3px; font-size: 8px; }
   :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-corner i { margin-top: 1px; font-size: 6px; }
   :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-suit { font-size: 16px; }
