@@ -29,7 +29,7 @@ export function PlayingCard({
       aria-label={label ?? (hidden ? 'Face-down card' : `${card?.value} of ${card?.suit}`)}
     >
       {hidden ? (
-        <span className="card-back-pattern"><span>C</span></span>
+        <span className="card-back-pattern"><span><i>C</i></span></span>
       ) : (
         <>
           <span className={`card-corner ${red ? 'red' : ''}`}><b>{card?.value}</b><i>{card?.suit}</i></span>

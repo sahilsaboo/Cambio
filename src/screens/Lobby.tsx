@@ -21,11 +21,12 @@ import {
 import { drawPileAfterDeal, minimumDeckCount, validateGameConfig } from '../../shared/engine/setup'
 import { MAX_BEST_OF, MIN_BEST_OF, winsNeeded } from '../../shared/engine/series'
 import { MAX_DECKS, MAX_PLAYERS, MIN_PLAYERS, type GameConfig } from '../../shared/engine/types'
-import { AUTO_START_DELAY_MS, type RoomEvent, type RoomSnapshot } from '../../shared/protocol'
+import { type RoomEvent, type RoomSnapshot } from '../../shared/protocol'
 import { inviteUrl } from '../net/config'
 import { CommandError, useRoom, type CommandInput } from '../net/useRoom'
 import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
+import { DealCountdownDialog } from './DealCountdown'
 import { Table } from './Table'
 import { belongsInLog, describeEvent, revealKey, slotsTouched, type Reveal } from './tableText'
 import { usePowerMarks } from './usePowerMarks'
@@ -142,8 +143,10 @@ export function Lobby({
     )
   }
 
+  // A countdown pulls everyone into the lobby, where its pop-up is, even someone who reloaded onto an undismissed result.
   const showTable = Boolean(snapshot.game) && (
-    snapshot.phase === 'playing' || (snapshot.phase === 'round-ended' && dismissedResultFor !== snapshot.gameNumber)
+    snapshot.phase === 'playing' ||
+    (snapshot.phase === 'round-ended' && dismissedResultFor !== snapshot.gameNumber && snapshot.autoStartAt === null)
   )
   if (showTable) {
     const nameOf = (id: string) => snapshot.names[id] ?? 'Someone'
@@ -157,6 +160,7 @@ export function Lobby({
         playerId={playerId}
         reveals={reveals}
         powerMarks={powerMarks.marks}
+        swapTags={powerMarks.swapTags}
         powerGlows={powerMarks.glows}
         message={text}
         activity={recentEvents
@@ -179,7 +183,7 @@ export function Lobby({
   const host = snapshot.players.find((player) => player.id === snapshot.hostPlayerId)
   const isHost = snapshot.hostPlayerId === playerId
   const inGame = snapshot.phase === 'playing'
-  const startProblem = startBlocker(snapshot)
+  const startProblem = startBlocker(snapshot, playerId)
 
   const updateSettings = (settings: GameConfig) => run({ type: 'room.update-settings', settings })
 
@@ -193,11 +197,6 @@ export function Lobby({
       <section className="room-wrap">
         {status !== 'open' && (
           <div className="connection-banner"><WifiOff size={16} /> {statusMessage ?? 'Reconnecting…'}</div>
-        )}
-
-        {/* Repeated at the top: players returning from a game land above the footer. */}
-        {snapshot.autoStartAt !== null && (
-          <div className="connection-banner deal-banner"><Sparkles size={16} /> <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} /></div>
         )}
 
         <header className="room-header">
@@ -333,9 +332,11 @@ export function Lobby({
           <div className="room-footer">
             <div>
               <ShieldCheck size={18} />
-              {snapshot.autoStartAt !== null
-                ? <DealCountdown key={snapshot.autoStartAt} at={snapshot.autoStartAt} />
-                : <span>{isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}</span>}
+              <span>
+                {snapshot.autoStartAt !== null
+                  ? 'Everyone is ready. Dealing…'
+                  : isHost ? startProblem ?? 'Everyone is ready.' : startProblem ?? `Waiting for ${host?.name ?? 'the host'} to deal.`}
+              </span>
             </div>
             <div className="room-footer-actions">
               <button
@@ -357,28 +358,34 @@ export function Lobby({
           </div>
         )}
       </section>
+
+      {snapshot.autoStartAt !== null && (
+        <DealCountdownDialog
+          key={snapshot.autoStartAt}
+          snapshot={snapshot}
+          playerId={playerId}
+          onCancel={() => run({ type: 'room.set-ready', ready: false })}
+        />
+      )}
     </main>
   )
 }
 
-/**
- * The server's auto-deal countdown. Keyed by the deal time, so a restarted
- * countdown remounts. Capped at the full delay in case this device's clock runs behind the server's.
- */
-function DealCountdown({ at }: { at: number }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 200)
-    return () => window.clearInterval(timer)
-  }, [])
-  const seconds = Math.min(AUTO_START_DELAY_MS / 1000, Math.ceil((at - now) / 1000))
-  return <span className="deal-countdown" role="status">{seconds > 0 ? `Everyone is ready. Dealing in ${seconds}…` : 'Dealing…'}</span>
-}
-
 /** The first reason the host cannot start yet, or null. Mirrors the server's checks. */
-function startBlocker(snapshot: RoomSnapshot): string | null {
-  const { players, settings } = snapshot
-  if (snapshot.series?.status === 'extension-pending') return 'Someone reached the series target. Settle the series first.'
+function startBlocker(snapshot: RoomSnapshot, playerId: string): string | null {
+  const { players, settings, series } = snapshot
+  if (series?.status === 'extension-pending') {
+    // Name who has to act: a generic "settle the series" left players readied up and stuck.
+    const who = (id: string) => ({ name: id === playerId ? 'you' : nameIn(snapshot)(id) })
+    const proposed = series.extension?.proposedBestOf
+    if (!proposed) {
+      return snapshot.hostPlayerId === playerId
+        ? 'Someone reached the series target. Extend or end the series above.'
+        : `Someone reached the series target. Waiting for ${who(snapshot.hostPlayerId).name} to extend or end the series.`
+    }
+    const voters = series.standings.map((standing) => standing.playerId).filter((id) => !(id in series.extension!.votes))
+    return `Waiting for ${names(voters.map(who))} to vote on extending to best of ${proposed}.`
+  }
   if (players.length < MIN_PLAYERS) return `Waiting for at least ${MIN_PLAYERS} players. Share the code ${snapshot.roomCode}.`
   const offline = players.filter((player) => !player.connected)
   if (offline.length > 0) return `${names(offline)} ${offline.length === 1 ? 'is' : 'are'} offline.`
@@ -493,8 +500,10 @@ function SeriesPanel({
     detail = `Tied at ${series.targetWins}. The series goes to whichever of them wins a game outright.`
   } else if (series.status === 'extension-pending') {
     headline = `${who(leader)} reached ${series.targetWins} win${series.targetWins > 1 ? 's' : ''}`
+    const waitingOn = series.standings.map((standing) => standing.playerId).filter((id) => extension && !(id in extension.votes))
     detail = extension?.proposedBestOf
-      ? `Extend to best of ${extension.proposedBestOf}? It continues only if everyone says yes.`
+      ? `Extend to best of ${extension.proposedBestOf}? It continues only if everyone says yes.${
+        myVote !== undefined && waitingOn.length ? ` Waiting for ${names(waitingOn.map((id) => ({ name: nameOf(id) })))}.` : ''}`
       : isHost ? 'Extend the series, or end it here?' : `Waiting for ${nameOf(snapshot.hostPlayerId)} to extend or end the series.`
   } else {
     headline = `Series ${series.number} · best of ${series.bestOf}`

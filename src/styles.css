@@ -140,7 +140,8 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .playing-card--hidden { padding: 5px; border: 3px solid #f8f5ed; background: var(--green); box-shadow: 0 0 0 1px #8ca299, 0 5px 11px rgba(6, 26, 20, .22); }
 .card-back-pattern { width: 100%; height: 100%; border: 1px solid rgba(240, 232, 210, .54); border-radius: 4px; display: grid; place-items: center; background-color: #16513f; background-image: radial-gradient(rgba(241, 225, 189, .35) 1px, transparent 1px), radial-gradient(rgba(241, 225, 189, .18) 1px, transparent 1px); background-position: 0 0, 5px 5px; background-size: 10px 10px; }
 .card-back-pattern span { width: 46%; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.5); color: #f4c66c; background: #124536; transform: rotate(45deg); font: 600 26px 'Fraunces', serif; }
-.card-back-pattern span::first-letter { transform: rotate(-45deg); }
+/* The diamond is rotated 45°; counter-rotate the letter so the C reads upright. */
+.card-back-pattern i { display: block; font-style: normal; line-height: 1; transform: rotate(-45deg); }
 .playing-card--mini .card-back-pattern span { font-size: 14px; }
 .playing-card--selected { animation: cardGlow 1.4s ease-in-out infinite; }
 @keyframes cardGlow { 50% { box-shadow: 0 0 0 4px rgba(241, 190, 82, .4), 0 8px 15px rgba(6, 26, 20, .25); } }
@@ -171,7 +172,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .opponent-info > span, .your-label > span { display: flex; flex-direction: column; }
 .opponent-info b, .your-label b { font-size: 11px; }
 .opponent-info small, .your-label small { color: #85a198; font-size: 8px; }
-.card-board { display: grid; grid-template-columns: repeat(var(--card-columns), auto); grid-template-rows: repeat(2, auto); justify-content: center; gap: 5px; }
+.card-board { display: grid; grid-template-columns: repeat(var(--card-columns), auto); grid-template-rows: repeat(var(--card-rows, 2), auto); justify-content: center; gap: 5px; }
 .card-slot { display: block; line-height: 0; }
 .card-slot--empty { width: 57px; height: 78px; border: 1px dashed rgba(220, 235, 228, .3); border-radius: 5px; background: rgba(4, 29, 21, .12); }
 .empty-slot-target { width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: rgba(239, 190, 91, .08); color: #f0c260; display: grid; place-items: center; cursor: pointer; }
@@ -473,7 +474,6 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .round-result .result-note { margin: -8px 0 16px; color: var(--muted); font-size: 12px; }
 .result-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .result-actions .button { flex: 1 1 auto; justify-content: center; }
-.room-footer .deal-countdown { color: var(--green); font-weight: 700; }
 @media (max-width: 650px) {
   .turn-status { flex-wrap: wrap; justify-content: center; row-gap: 2px; }
   .turn-status .series-score { flex-basis: 100%; padding-left: 0; border-left: 0; text-align: center; }
@@ -481,7 +481,6 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
   .series-score-short { display: inline-block; max-width: 56vw; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .round-result { padding: 26px 22px; }
 }
-.deal-banner { background: #e2efe8; color: var(--green); font-weight: 700; }
 /* Global leaderboard, stats loading/empty/error lines (reuse the head-to-head panel), and phone-only home links */
 .leaderboard-panel .rival-row > div:first-child { min-width: 0; }
 .leader-rank { width: 16px; flex: 0 0 auto; color: #8c9793; font-size: 11px; font-weight: 800; text-align: right; }
@@ -491,4 +490,67 @@ button:focus-visible, select:focus-visible { outline: 3px solid #efb34b; outline
 .home-phone-links { display: none; }
 @media (max-width: 650px) {
   .home-phone-links { display: flex; gap: 20px; }
+}
+
+/* ---- Auto-deal countdown pop-up (reuses the entry dialog look) ---- */
+.deal-dialog { align-items: center; text-align: center; animation: dealIn .2s ease-out; }
+.deal-dialog .eyebrow { display: flex; align-items: center; gap: 6px; }
+.deal-dialog p { margin: -4px 0 2px; }
+.deal-number { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; background: #e2efe8; color: var(--green); font: 600 72px/1 'Fraunces', serif; }
+.deal-number > span { display: grid; place-items: center; animation: dealTick .35s ease-out; }
+.deal-players { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.deal-players li { padding: 4px 10px 4px 4px; border-radius: 20px; background: #f3f1ea; display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+.deal-players li svg { color: #387864; }
+.deal-players .avatar { width: 26px; height: 26px; border-width: 2px; font-size: 10px; box-shadow: none; }
+.deal-cancel { width: 100%; justify-content: center; margin-top: 4px; }
+@keyframes dealIn { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes dealTick { from { opacity: 0; transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) {
+  .deal-dialog, .deal-number > span { animation: none; }
+}
+@media (max-width: 650px) {
+  .deal-number { width: 96px; height: 96px; font-size: 60px; }
+}
+/* Swapped-in card: a brief gold glow and a lasting "New" tag on another player's board (gold like the active-turn ring, so it reads apart from coral power targets) */
+.card-slot--swapped-in .playing-card { animation: swapGlow 1s ease-in-out 4; }
+@keyframes swapGlow { 50% { box-shadow: 0 0 0 4px rgba(238, 188, 86, .9), 0 0 16px rgba(238, 188, 86, .55); } }
+.card-mark--new { background: #eebc56; color: #10372b; letter-spacing: .04em; text-transform: uppercase; }
+/* ---- Phone layout: Call Cambio in the message bar, and 5–6 player seats that fit ---- */
+/* The dock becomes a grid so the button shares the toast's row instead of floating over your hand. */
+@media (max-width: 900px) {
+  .table-dock { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; align-items: center; justify-items: center; column-gap: 8px; }
+  .table-dock > *, .table-dock .your-area > * { grid-column: 1 / -1; }
+  .table-dock .your-area { display: contents; }
+  .table-dock .game-toast { grid-column: 1; justify-self: stretch; min-height: 40px; max-width: none; text-align: left; }
+  /* The narrower toast wraps more often; keep the turn badge from being squeezed. */
+  .table-dock .game-toast span { flex: 0 0 auto; }
+  /* Dense flow backfills the button into the empty cell beside the toast. */
+  .table-dock .cambio-button { grid-column: 2; position: static; min-height: 40px; }
+}
+/* Five or six players: three seats share the top edge, so each gets a fixed slot and its cards shrink to fit it. */
+@media (max-width: 650px) {
+  .game-table--opponents-4 { --top-slot: calc((100vw - 20px) / 2); }
+  .game-table--opponents-5 { --top-slot: calc((100vw - 28px) / 3); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--top-left, .opponent--top, .opponent--top-right) { top: 10px; width: var(--top-slot); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--top-left { left: 6px; transform: none; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--top-right { left: auto; right: 6px; transform: none; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--top-left, .opponent--top, .opponent--top-right) .opponent-info { flex-direction: row; gap: 5px; margin-bottom: 5px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-info .avatar { width: 26px; height: 26px; font-size: 10px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-info > span { min-width: 0; max-width: 100%; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent-info b, .opponent-info small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand { width: max-content; margin-inline: auto; gap: 3px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--active .opponent-hand { outline-offset: 3px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--top-left, .opponent--top, .opponent--top-right) .opponent-hand { --seat-card: min(34px, calc((var(--top-slot) - (var(--card-columns) - 1) * 3px) / var(--card-columns))); }
+  /* Side seats run vertically, so a long hand shrinks to keep clear of the top seats and the dock. */
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--left, .opponent--right) { top: 43%; max-width: 80px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--left { left: 6px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent--right { right: 6px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) :is(.opponent--left, .opponent--right) .opponent-hand { --seat-card: min(31px, calc((230px - (var(--card-rows) - 1) * 3px) / var(--card-rows) / 1.38)); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand :is(.playing-card, .card-slot--empty) { width: var(--seat-card); height: calc(var(--seat-card) * 1.38); }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .playing-card--hidden { padding: 3px; border-width: 2px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-back-pattern span { font-size: 10px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-corner { top: 3px; left: 3px; font-size: 8px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-corner i { margin-top: 1px; font-size: 6px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .opponent-hand .card-suit { font-size: 16px; }
+  :is(.game-table--opponents-4, .game-table--opponents-5) .table-center { transform: translate(-50%, -50%) scale(.78); }
 }

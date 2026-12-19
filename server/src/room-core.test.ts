@@ -308,6 +308,31 @@ describe('auto-deal', () => {
     expect(pending.autoStartAt).toBeNull()
   })
 
+  it('says who a series decision is waiting on, then counts down once it is settled', () => {
+    const room = almostReady()
+    room.series = {
+      ...createSeries(1, all, 1),
+      wins: { a: 1, b: 0, c: 0 },
+      gamesPlayed: 1,
+      status: 'extension-pending',
+      leaderIds: ['a'],
+      changeSequence: 1,
+      extension: { sequence: 1, proposedBestOf: null, votes: {} },
+    }
+    sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 0)
+    expect(send(room, 'a', { type: 'room.start-game' }, all)).toMatchObject({
+      code: 'SERIES_DECISION_PENDING',
+      message: 'Someone reached the series target. Waiting for A to extend or end the series.',
+    })
+    sendAt(room, 'a', { type: 'series.propose-extension', bestOf: 3 }, all, 100)
+    expect(send(room, 'a', { type: 'room.start-game' }, all)).toMatchObject({ message: 'Waiting for B, C to vote on extending to best of 3.' })
+    sendAt(room, 'b', { type: 'series.vote', accept: true }, all, 200)
+    expect(room.autoStartAt).toBeNull()
+    sendAt(room, 'c', { type: 'series.vote', accept: true }, all, 300)
+    expect(room.series.status).toBe('active')
+    expect(room.autoStartAt).toBe(300 + AUTO_START_DELAY_MS)
+  })
+
   it('deals exactly once when the countdown is due', () => {
     const room = almostReady()
     sendAt(room, 'c', { type: 'room.set-ready', ready: true }, all, 0)

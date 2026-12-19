@@ -815,7 +815,7 @@ function Stats({ onBack }: { onBack: () => void }) {
   const closestRival = [...rivals].sort((first, second) => Math.abs(first.gameWins - first.gameLosses) - Math.abs(second.gameWins - second.gameLosses))[0]
   return (
     <main className="paper-shell">
-      <nav className="inner-nav"><Logo dark /><button className="icon-label-button" onClick={onBack}><ArrowLeft size={17} /> Back to game</button></nav>
+      <nav className="inner-nav"><Logo dark /><button className="icon-label-button" onClick={onBack}><ArrowLeft size={17} /> Back to Cambio</button></nav>
       <section className="stats-wrap">
         <div className="stats-heading">
           <div><div className="eyebrow eyebrow--green"><Trophy size={14} /> {rivalSource === 'preview' ? 'Your record · preview' : `${playerName.trim()}’s record`}</div><h1>Friendly rivalries,<br /><em>properly settled.</em></h1></div>

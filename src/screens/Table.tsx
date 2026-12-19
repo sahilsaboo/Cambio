@@ -9,8 +9,8 @@ import { useTurnAlert } from '../net/useTurnAlert'
 import { Avatar, Logo } from '../ui/common'
 import { personFor } from '../ui/person'
 import { PlayingCard } from '../ui/PlayingCard'
-import { cardName, opponentsInOrder, promptFor, revealKey, seatPositions, type Reveal, type SeatPosition } from './tableText'
-import { markText, type PowerMark } from './usePowerMarks'
+import { boardLayout, cardName, opponentsInOrder, orientationFor, promptFor, revealKey, seatPositions, type Reveal, type SeatPosition } from './tableText'
+import { markText, type Glow, type PowerMark, type SwapTag } from './usePowerMarks'
 
 type Selection = { key: string; refs: CardRef[] }
 
@@ -22,6 +22,7 @@ export function Table({
   playerId,
   reveals,
   powerMarks,
+  swapTags,
   powerGlows,
   message,
   activity,
@@ -37,8 +38,10 @@ export function Table({
   reveals: Record<string, Reveal>
   /** Lasting notes on positions another player's power touched (shown on your own board). */
   powerMarks: Record<string, PowerMark>
-  /** Positions a power just targeted; they glow briefly for everyone. */
-  powerGlows: Record<string, number>
+  /** Positions a player just swapped a drawn card into (shown on other players' boards). */
+  swapTags: Record<string, SwapTag>
+  /** Positions a power or a swap just touched; they glow briefly. */
+  powerGlows: Record<string, Glow>
   /** Latest table event or error, shown in place of the prompt for a few seconds. */
   message: string | null
   /** Most recent table events, oldest first. */
@@ -181,7 +184,8 @@ export function Table({
         </div>
       </nav>
 
-      <section className="game-table">
+      {/* The opponent count lets phone CSS shrink seats only when 5–6 players crowd the top row. */}
+      <section className={`game-table game-table--opponents-${opponents.length}`}>
         {opponents.map((id, index) => {
           const player = view.players.find((candidate) => candidate.id === id)
           if (!player) return null
@@ -195,7 +199,8 @@ export function Table({
               view={view}
               online={connected(id)}
               isSelected={(ref) => isSelected(ref) || isArmed(ref)}
-              isGlowing={(ref) => revealKey(ref) in powerGlows}
+              glowAt={(ref) => powerGlows[revealKey(ref)]?.kind ?? null}
+              isSwapTagged={(ref) => revealKey(ref) in swapTags}
               faceAt={faceAt}
               cardAction={cardAction}
             />
@@ -327,7 +332,7 @@ export function Table({
                 const onClick = cardAction(playerId, slot)
                 return (
                   <span
-                    className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${revealKey(ref) in powerGlows ? 'card-slot--targeted' : ''}`}
+                    className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${powerGlows[revealKey(ref)]?.kind === 'power' ? 'card-slot--targeted' : ''}`}
                     key={slot.id}
                     style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}
                   >
@@ -413,7 +418,8 @@ function Seat({
   view,
   online,
   isSelected,
-  isGlowing,
+  glowAt,
+  isSwapTagged,
   faceAt,
   cardAction,
 }: {
@@ -424,11 +430,13 @@ function Seat({
   view: GameView
   online: boolean
   isSelected: (ref: CardRef) => boolean
-  isGlowing: (ref: CardRef) => boolean
+  glowAt: (ref: CardRef) => Glow['kind'] | null
+  isSwapTagged: (ref: CardRef) => boolean
   faceAt: (owner: PlayerId, slot: SlotView) => Card | null
   cardAction: (owner: PlayerId, slot: SlotView) => (() => void) | undefined
 }) {
-  const columns = Math.max(1, ...player.slots.map((slot) => slot.column + 1))
+  // Turned to match where this player sits, so each card keeps one spot on the shared table.
+  const layout = boardLayout(orientationFor(position), Math.max(1, ...player.slots.map((slot) => slot.column + 1)))
   const active = view.currentPlayerId === player.id
   const status = [
     `${player.cardCount} cards`,
@@ -442,16 +450,18 @@ function Seat({
   return (
     <div className={`opponent opponent--${position} ${!online ? 'opponent--skipped' : ''} ${active ? 'opponent--active' : ''}`}>
       <div className="opponent-info"><Avatar person={person} small /><span><b>{name}</b><small>{status}</small></span></div>
-      <div className="opponent-hand card-board" style={{ '--card-columns': columns } as CSSProperties}>
+      <div className="opponent-hand card-board" style={{ '--card-columns': layout.columns, '--card-rows': layout.rows } as CSSProperties}>
         {player.slots.map((slot) => {
           const ref = { playerId: player.id, slotId: slot.id }
           const face = faceAt(player.id, slot)
+          const glow = glowAt(ref)
           return (
             <span
-              className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${isGlowing(ref) ? 'card-slot--targeted' : ''}`}
+              className={`card-slot ${slot.hasCard ? '' : 'card-slot--empty'} ${glow === 'power' ? 'card-slot--targeted' : glow === 'swap' ? 'card-slot--swapped-in' : ''}`}
               key={slot.id}
-              style={{ gridColumn: slot.column + 1, gridRow: slot.row + 1 }}
+              style={layout.cell(slot)}
             >
+              {slot.hasCard && isSwapTagged(ref) && <span className="card-mark card-mark--new">New</span>}
               {slot.hasCard && (
                 <PlayingCard
                   card={face ?? undefined}
