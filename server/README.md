@@ -104,6 +104,12 @@ A Durable Object has a single alarm, shared by two jobs: auto-deal and outbox de
 - IDs are `<ROOM>-<instance>-s<series>` and `<ROOM>-<instance>-g<game>`. The random instance part keeps a reused room code from colliding, and the database functions are idempotent on these IDs.
 - Both key formats work: legacy `service_role` JWTs are also sent as a bearer token; newer `sb_secret_` keys go only in the `apikey` header.
 
+## Supabase keepalive
+
+Supabase pauses free projects after 7 days of low database activity. A cron trigger in `wrangler.toml` runs `src/keepalive.ts` every 4 hours, which makes one read-only `get_leaderboard` call with the Worker's existing Supabase secrets. Failed runs show as errors in the Worker's logs and cron history in the Cloudflare dashboard. It cannot wake a project that is already paused; resume that from the Supabase dashboard.
+
+To test it locally, run `npx wrangler dev --test-scheduled` and open `http://localhost:8787/__scheduled`.
+
 ## Private information
 
 The stored game state contains every card face and is never sent directly. Each socket gets `viewFor(game, playerId)`, which reports face-down positions only as occupied or empty. Private events (a drawn card, a peek result, black-King cards) are delivered only to the acting player and are not persisted.

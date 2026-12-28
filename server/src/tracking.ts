@@ -141,7 +141,7 @@ export interface SupabaseConfig {
 export type DeliveryResult = { ok: true } | { ok: false; retryable: boolean; message: string }
 
 /** Calls a Postgres function through Supabase's REST API with the server-only key. */
-export async function deliver(config: SupabaseConfig, call: Pick<TrackingCall, 'fn' | 'args'>, fetchImpl: typeof fetch = fetch): Promise<DeliveryResult> {
+export async function deliver(config: SupabaseConfig, call: { fn: TrackingFunction | 'get_leaderboard'; args: Record<string, unknown> }, fetchImpl: typeof fetch = fetch): Promise<DeliveryResult> {
   const headers: Record<string, string> = { 'content-type': 'application/json', apikey: config.serviceKey }
   // Legacy service_role keys are JWTs and also go in Authorization. Newer sb_secret_ keys use only the apikey header.
   if (config.serviceKey.startsWith('eyJ')) headers.authorization = `Bearer ${config.serviceKey}`

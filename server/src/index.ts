@@ -1,3 +1,4 @@
+import { pingDatabase } from './keepalive'
 import { CambioRoom } from './room'
 import type { Env } from './types'
 import { createRoomCode, errorResponse, json, normalizeRoomCode, originAllowed, withCors } from './utils'
@@ -57,6 +58,11 @@ export default {
     }
 
     return withCors(errorResponse(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.'), request, env)
+  },
+
+  /** Cron trigger from wrangler.toml: keeps the Supabase project active. */
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await pingDatabase(env)
   },
 } satisfies ExportedHandler<Env>
 

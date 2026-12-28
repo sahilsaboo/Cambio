@@ -5,6 +5,11 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOWED_ORIGINS = "http://localhost:5173,https://cambio.sahilsaboo.com"
 
+# Every 4 hours (UTC): a small Supabase query so the free project is not paused
+# for inactivity. See src/keepalive.ts.
+[triggers]
+crons = ["17 */4 * * *"]
+
 [[durable_objects.bindings]]
 name = "ROOMS"
 class_name = "CambioRoom"
